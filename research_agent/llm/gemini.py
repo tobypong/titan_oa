@@ -25,11 +25,11 @@ class GeminiProvider(LLMProvider):
     def __init__(
         self,
         api_key: str,
-        model_name: str = "gemini-2.5-flash",
-        fallback_model: str | None = "gemini-2.5-flash-lite",
+        model_name: str = "gemini-3-flash-preview",
+        fallback_model: str | None = "gemini-3.1-flash-lite",
         *,
         client: httpx.Client | None = None,
-        timeout_s: float = 20.0,
+        timeout_s: float = 30.0,
         sleep_fn: Callable[[float], None] = time.sleep,
         max_retries: int = 2,
         base_delay_s: float = 0.5,
@@ -53,7 +53,7 @@ class GeminiProvider(LLMProvider):
             max_delay_s=max_delay_s,
         )
         self.api_key = cleaned_key
-        self.model_name = (model_name or "gemini-2.5-flash").strip()
+        self.model_name = (model_name or "gemini-3-flash-preview").strip()
         fb = (fallback_model or "").strip()
         self.fallback_model = fb if fb else None
 
@@ -135,8 +135,8 @@ class GeminiProvider(LLMProvider):
         output_tokens = int(usage.get("candidatesTokenCount") or 0)
         return text, input_tokens, output_tokens
 
-    def _is_quota_or_429(self, exc: LLMError) -> bool:
-        if exc.status_code == 429 or exc.error_type == "http_429":
+    def _should_fallback(self, exc: LLMError) -> bool:
+        if exc.status_code in {404, 429} or exc.error_type == "http_429":
             return True
         msg_lower = str(exc).lower()
         return "quota" in msg_lower or "resource_exhausted" in msg_lower
@@ -174,7 +174,7 @@ class GeminiProvider(LLMProvider):
             if (
                 self.fallback_model
                 and self.fallback_model != self.model_name
-                and self._is_quota_or_429(primary_exc)
+                and self._should_fallback(primary_exc)
             ):
                 fb_data, fb_latency = self._post_json_with_retry(
                     self._endpoint(self.fallback_model),

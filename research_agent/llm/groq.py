@@ -25,10 +25,10 @@ class GroqProvider(LLMProvider):
     def __init__(
         self,
         api_key: str,
-        model_name: str = "llama-3.3-70b-versatile",
+        model_name: str = "openai/gpt-oss-120b",
         *,
         client: httpx.Client | None = None,
-        timeout_s: float = 20.0,
+        timeout_s: float = 30.0,
         sleep_fn: Callable[[float], None] = time.sleep,
         max_retries: int = 2,
         base_delay_s: float = 0.5,
@@ -52,7 +52,7 @@ class GroqProvider(LLMProvider):
             max_delay_s=max_delay_s,
         )
         self.api_key = cleaned_key
-        self.model_name = (model_name or "llama-3.3-70b-versatile").strip()
+        self.model_name = (model_name or "openai/gpt-oss-120b").strip()
 
     def _invoke(
         self,

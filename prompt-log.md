@@ -300,3 +300,47 @@ M2a complete; instructed M2 Test Writer (`bb524eea-f573-45d8-b5f1-18183388e2d1`)
 
 Added the remaining offline M2b tests (`tests/test_llm.py`, `tests/test_orchestrator.py`, `tests/test_tracing.py`, `tests/test_cli.py`), ran `d:\titan_ai_assessment\.venv\Scripts\pytest.exe -v` across the entire `tests/` suite (`65 passed in 0.33s`), and reported the results to the orchestrator via `send_message`.
 
+### Assistant (2026-12-29 23:00:24 Pacific Standard Time)
+
+Committed Phase 2 (`1e8861c`), sent milestone update to Sentinel, and dispatched M3 Evals Implementer (`e7a4e8a0-9661-410a-b1ed-e564f259a3fd`) to run all 8 reference questions, single-pass vs. multi-step comparison, 18-question eval harness, and fault-injection suite.
+
+### Assistant (2026-12-29 23:00:28 Pacific Standard Time)
+
+Relayed Phase 1–2 completion milestone (`d7e3b94`, `1e8861c`, 65/65 tests passing) to caller `bb891c1d-669f-4d62-aebb-cd95f9a84f70`. Monitoring Phase 3–4 execution.
+
+### Assistant (2026-12-29 23:00:28 Pacific Standard Time)
+
+**Milestone Update — Phase 1 & Phase 2 Complete (11:00 PM)**
+
+- **Phase 1 (`d7e3b94`):** Built `.venv`, `requirements.txt`, core config/models, plug-in `ToolRegistry`, reliability layer (retry + circuit breaker + fallback), and `wikipedia` / `arxiv` / `fred` tools. Live smoke tests passed on all three APIs (including FRED `UNRATE` and `fred_api -> fred_csv` fallback).
+- **Phase 2 (`1e8861c`):** Built Gemini/Groq/Ollama LLM adapters, iterative ReAct `orchestrator.py` (single-pass & multi-step, state deduplication, citation verifier), SQLite+JSON `tracing.py`, `agent.py` CLI, and offline test suite (**65/65 `pytest` tests passing** in 0.33s).
+- **`.env` confirmed:** `GEMINI_API_KEY`, `GROQ_API_KEY`, and `FRED_API_KEY` detected.
+
+The team is now running **Phase 3** (all 8 live reference questions, single-pass vs. multi-step comparisons, 18-question Tier 3 evaluation harness, and synthetic fault-injection benchmark), followed by **Phase 4** (`README.md`, end-to-end verification, and push to `origin main`).
+
+## Session (2026-12-29 23:03:00 Pacific Standard Time) — `e7a4e8a0`
+
+### Assistant (2026-12-29 23:02:58 Pacific Standard Time)
+
+Waiting for the read-only LLM model probe task to finish.
+
+### Assistant (2026-12-29 23:03:42 Pacific Standard Time)
+
+Reported the live Gemini model deprecation blocker (`gemini-2.5-flash` / `gemini-2.5-flash-lite` returning HTTP 404) to the orchestrator and paused for instructions before running the live M3 scripts.
+
+### Assistant (2026-12-29 23:04:14 Pacific Standard Time)
+
+Probing available Gemini 3.5/3.1 models; waiting for completion.
+
+### Assistant (2026-12-29 23:04:37 Pacific Standard Time)
+
+Probing Gemini (`3.1-flash-lite`, `3.5-flash-lite`, `3-flash-preview`, `3.5-flash`) and Groq (`openai/gpt-oss-120b`, `qwen/qwen3.8-27b`, `openai/gpt-oss-20b`) latencies and availability.
+
+### Assistant (2026-12-29 23:05:27 Pacific Standard Time)
+
+Probed live models and found `gemini-2.5-flash` and `llama-3.3-70b-versatile` deprecated (404), while `gemini-3-flash-preview` (1.78s), `gemini-3.1-flash-lite` (0.58s), and `openai/gpt-oss-120b` (0.49s) are active. Instructed M2 Core Implementer (`9b1f651c-282c-46c0-a50b-25367a11d515`) to update defaults and add 404 fallback support.
+
+### Assistant (2026-12-29 23:05:51 Pacific Standard Time)
+
+Applied the updated Gemini/Groq/timeout defaults and Gemini 404 immediate fallback, updated `tests/test_llm.py`, verified all 66 pytest tests pass, and reported the results via `send_message`.
+

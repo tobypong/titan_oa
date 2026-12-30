@@ -76,15 +76,15 @@ def sanitize_data(obj: Any, secrets: Iterable[str | None] = ()) -> Any:
 class Config:
     llm_provider: str = "auto"
     gemini_api_key: str | None = None
-    gemini_model: str = "gemini-2.5-flash"
-    gemini_fallback_model: str = "gemini-2.5-flash-lite"
+    gemini_model: str = "gemini-3-flash-preview"
+    gemini_fallback_model: str = "gemini-3.1-flash-lite"
     groq_api_key: str | None = None
-    groq_model: str = "llama-3.3-70b-versatile"
+    groq_model: str = "openai/gpt-oss-120b"
     ollama_base_url: str = "http://localhost:11434"
     ollama_model: str = "qwen2.5:7b"
     fred_api_key: str | None = None
     traces_dir: str = "traces"
-    http_timeout_s: float = 20.0
+    http_timeout_s: float = 30.0
     max_steps: int = 4
 
     def __post_init__(self) -> None:
@@ -146,18 +146,18 @@ def load_config(env_path: str | Path | None = None) -> Config:
 
     llm_provider = (_clean_env_str("LLM_PROVIDER", "auto") or "auto").lower()
     gemini_api_key = _clean_env_str("GEMINI_API_KEY", None, is_secret=True)
-    gemini_model = _clean_env_str("GEMINI_MODEL", "gemini-2.5-flash") or "gemini-2.5-flash"
+    gemini_model = _clean_env_str("GEMINI_MODEL", "gemini-3-flash-preview") or "gemini-3-flash-preview"
     gemini_fallback_model = (
-        _clean_env_str("GEMINI_FALLBACK_MODEL", "gemini-2.5-flash-lite") or "gemini-2.5-flash-lite"
+        _clean_env_str("GEMINI_FALLBACK_MODEL", "gemini-3.1-flash-lite") or "gemini-3.1-flash-lite"
     )
     groq_api_key = _clean_env_str("GROQ_API_KEY", None, is_secret=True)
-    groq_model = _clean_env_str("GROQ_MODEL", "llama-3.3-70b-versatile") or "llama-3.3-70b-versatile"
+    groq_model = _clean_env_str("GROQ_MODEL", "openai/gpt-oss-120b") or "openai/gpt-oss-120b"
     ollama_base_url = _clean_env_str("OLLAMA_BASE_URL", "http://localhost:11434") or "http://localhost:11434"
     ollama_model = _clean_env_str("OLLAMA_MODEL", "qwen2.5:7b") or "qwen2.5:7b"
     fred_api_key = _clean_env_str("FRED_API_KEY", None, is_secret=True)
     traces_dir = _clean_env_str("TRACES_DIR", "traces") or "traces"
 
-    timeout_raw = _clean_env_str("HTTP_TIMEOUT_S", "20.0") or "20.0"
+    timeout_raw = _clean_env_str("HTTP_TIMEOUT_S", "30.0") or "30.0"
     try:
         http_timeout_s = float(timeout_raw)
     except ValueError as exc:

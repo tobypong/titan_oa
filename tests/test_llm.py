@@ -55,7 +55,7 @@ def test_gemini_uses_header_not_url_param_and_json_mode() -> None:
     assert resp.input_tokens == 42
     assert resp.output_tokens == 12
     assert resp.provider == "gemini"
-    assert resp.model == "gemini-2.5-flash"
+    assert resp.model == "gemini-3-flash-preview"
 
     url, headers, payload = captured_requests[0]
     assert "?key=" not in url
@@ -72,7 +72,7 @@ def test_gemini_429_retry_after_and_automatic_fallback_model() -> None:
     def handler(request: httpx.Request) -> httpx.Response:
         url = str(request.url)
         calls.append(url)
-        if "gemini-2.5-flash:" in url:
+        if "gemini-3-flash-preview:" in url:
             return httpx.Response(
                 429,
                 headers={"Retry-After": "2"},
@@ -89,8 +89,8 @@ def test_gemini_429_retry_after_and_automatic_fallback_model() -> None:
     with httpx.Client(transport=httpx.MockTransport(handler)) as client:
         provider = GeminiProvider(
             api_key="gem_secret_xyz",
-            model_name="gemini-2.5-flash",
-            fallback_model="gemini-2.5-flash-lite",
+            model_name="gemini-3-flash-preview",
+            fallback_model="gemini-3.1-flash-lite",
             client=client,
             sleep_fn=sleeps.append,
             max_retries=1,
@@ -99,9 +99,45 @@ def test_gemini_429_retry_after_and_automatic_fallback_model() -> None:
         resp = provider.generate_text("sys", "usr")
 
     assert resp.text == "Fallback synthesis OK"
-    assert resp.model == "gemini-2.5-flash-lite"
+    assert resp.model == "gemini-3.1-flash-lite"
     assert len(calls) == 3  # 2 primary attempts (initial + 1 retry) + 1 fallback
     assert sleeps == [2.0]  # Retry-After header respected
+
+
+def test_gemini_404_immediate_fallback_no_retries() -> None:
+    calls: list[str] = []
+    sleeps: list[float] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        url = str(request.url)
+        calls.append(url)
+        if "gemini-3-flash-preview:" in url:
+            return httpx.Response(
+                404,
+                json={"error": {"message": "Model not found"}},
+            )
+        return httpx.Response(
+            200,
+            json={
+                "candidates": [{"content": {"parts": [{"text": "Fallback 404 OK"}]}}],
+                "usageMetadata": {"promptTokenCount": 10, "candidatesTokenCount": 6},
+            },
+        )
+
+    with httpx.Client(transport=httpx.MockTransport(handler)) as client:
+        provider = GeminiProvider(
+            api_key="gem_secret_xyz",
+            client=client,
+            sleep_fn=sleeps.append,
+            max_retries=2,
+            base_delay_s=0.5,
+        )
+        resp = provider.generate_text("sys", "usr")
+
+    assert resp.text == "Fallback 404 OK"
+    assert resp.model == "gemini-3.1-flash-lite"
+    assert len(calls) == 2  # 1 primary 404 (no retries) + 1 fallback
+    assert sleeps == []
 
 
 def test_gemini_redacts_secret_in_llm_error() -> None:
@@ -149,6 +185,7 @@ def test_groq_request_format_json_parsing_and_error_redaction() -> None:
         resp = provider.generate_json("sys", "usr")
 
     assert resp.parsed_json == {"action": "call_tool"}
+    assert resp.model == "openai/gpt-oss-120b"
     assert resp.input_tokens == 20
     assert resp.output_tokens == 5
     assert captured_payloads[0]["response_format"] == {"type": "json_object"}
