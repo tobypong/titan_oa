@@ -1599,9 +1599,9 @@ _HTML_PAGE = r"""<!DOCTYPE html>
 
         const jumpNav = el("div", "jump-nav");
         const navItems = [
+          { href: "#section-answer", label: "Final Answer & Citations" },
           { href: "#section-timeline", label: "Timeline (" + steps.length + " steps)" },
-          { href: "#section-evidence", label: "Evidence (" + masterEvidence.length + " items)" },
-          { href: "#section-answer", label: "Final Answer & Citations" }
+          { href: "#section-evidence", label: "Evidence (" + masterEvidence.length + " items)" }
         ];
         for (const nav of navItems) {
           const link = document.createElement("a");
@@ -1692,6 +1692,82 @@ _HTML_PAGE = r"""<!DOCTYPE html>
 
         overviewCard.appendChild(metricsGrid);
         els.mainPane.appendChild(overviewCard);
+
+        // Final Answer + Citation Verification + Raw JSON Toggle
+        const ansCard = el("section", "card");
+        ansCard.id = "section-answer";
+        const ansHeader = el("div", "section-header");
+        ansHeader.appendChild(el("h2", "section-title", "Final Answer & Citation Verification"));
+
+        const viewControls = el("div", "run-item-badges");
+        const fmtBtn = el("button", "btn" + (state.answerViewMode === "formatted" ? " btn-active" : ""), "Formatted");
+        fmtBtn.type = "button";
+        fmtBtn.addEventListener("click", function () {
+          state.answerViewMode = "formatted";
+          renderTraceDetail();
+        });
+        const rawAnsBtn = el("button", "btn" + (state.answerViewMode === "raw_markdown" ? " btn-active" : ""), "Raw Text");
+        rawAnsBtn.type = "button";
+        rawAnsBtn.addEventListener("click", function () {
+          state.answerViewMode = "raw_markdown";
+          renderTraceDetail();
+        });
+        const rawJsonBtn = el("button", "btn" + (state.showRawTraceJson ? " btn-active" : ""), state.showRawTraceJson ? "Hide Raw Trace JSON" : "Show Raw Trace JSON");
+        rawJsonBtn.type = "button";
+        rawJsonBtn.addEventListener("click", function () {
+          state.showRawTraceJson = !state.showRawTraceJson;
+          renderTraceDetail();
+        });
+
+        viewControls.appendChild(fmtBtn);
+        viewControls.appendChild(rawAnsBtn);
+        viewControls.appendChild(rawJsonBtn);
+        ansHeader.appendChild(viewControls);
+        ansCard.appendChild(ansHeader);
+
+        if (state.answerViewMode === "formatted") {
+          renderAnswerSections(ansCard, trace.final_answer);
+        } else {
+          ansCard.appendChild(el("pre", "raw-json-pre", trace.final_answer || "(empty final_answer)"));
+        }
+
+        // Citation verification summary
+        const citBox = el("div", "citation-box");
+        const citTop = el("div", "run-item-badges");
+        citTop.appendChild(el("strong", "", "Citation Verification:"));
+        citTop.appendChild(el("span", groundedBadgeClass(gRatio), "Grounded Ratio: " + gRatio.toFixed(4)));
+        citTop.appendChild(el("span", "badge badge-slate", "Total Citations: " + totalCit));
+        citTop.appendChild(
+          el(
+            "span",
+            "badge badge-ok",
+            "Valid IDs: [" + (Array.isArray(cv.valid_citations) ? cv.valid_citations.join(", ") : "") + "]"
+          )
+        );
+        if (Array.isArray(cv.invalid_citations) && cv.invalid_citations.length > 0) {
+          citTop.appendChild(el("span", "badge badge-err", "Invalid IDs: [" + cv.invalid_citations.join(", ") + "]"));
+        }
+        if (Array.isArray(cv.uncited_evidence_ids) && cv.uncited_evidence_ids.length > 0) {
+          citTop.appendChild(el("span", "badge badge-slate", "Uncited IDs: [" + cv.uncited_evidence_ids.join(", ") + "]"));
+        }
+        citBox.appendChild(citTop);
+        if (Array.isArray(cv.warnings) && cv.warnings.length > 0) {
+          const warnUl = el("ul", "banner-list");
+          for (const w of cv.warnings) {
+            warnUl.appendChild(el("li", "", String(w)));
+          }
+          citBox.appendChild(warnUl);
+        }
+        ansCard.appendChild(citBox);
+
+        if (state.showRawTraceJson) {
+          const rawWrap = el("div", "");
+          rawWrap.style.marginTop = "12px";
+          rawWrap.appendChild(el("pre", "raw-json-pre", JSON.stringify(trace, null, 2)));
+          ansCard.appendChild(rawWrap);
+        }
+
+        els.mainPane.appendChild(ansCard);
 
         // Interactive Step-by-Step ReAct Timeline
         const timelineCard = el("section", "card");
@@ -1882,82 +1958,6 @@ _HTML_PAGE = r"""<!DOCTYPE html>
           evCard.appendChild(list);
         }
         els.mainPane.appendChild(evCard);
-
-        // Final Answer + Citation Verification + Raw JSON Toggle
-        const ansCard = el("section", "card");
-        ansCard.id = "section-answer";
-        const ansHeader = el("div", "section-header");
-        ansHeader.appendChild(el("h2", "section-title", "Final Answer & Citation Verification"));
-
-        const viewControls = el("div", "run-item-badges");
-        const fmtBtn = el("button", "btn" + (state.answerViewMode === "formatted" ? " btn-active" : ""), "Formatted");
-        fmtBtn.type = "button";
-        fmtBtn.addEventListener("click", function () {
-          state.answerViewMode = "formatted";
-          renderTraceDetail();
-        });
-        const rawAnsBtn = el("button", "btn" + (state.answerViewMode === "raw_markdown" ? " btn-active" : ""), "Raw Text");
-        rawAnsBtn.type = "button";
-        rawAnsBtn.addEventListener("click", function () {
-          state.answerViewMode = "raw_markdown";
-          renderTraceDetail();
-        });
-        const rawJsonBtn = el("button", "btn" + (state.showRawTraceJson ? " btn-active" : ""), state.showRawTraceJson ? "Hide Raw Trace JSON" : "Show Raw Trace JSON");
-        rawJsonBtn.type = "button";
-        rawJsonBtn.addEventListener("click", function () {
-          state.showRawTraceJson = !state.showRawTraceJson;
-          renderTraceDetail();
-        });
-
-        viewControls.appendChild(fmtBtn);
-        viewControls.appendChild(rawAnsBtn);
-        viewControls.appendChild(rawJsonBtn);
-        ansHeader.appendChild(viewControls);
-        ansCard.appendChild(ansHeader);
-
-        if (state.answerViewMode === "formatted") {
-          renderAnswerSections(ansCard, trace.final_answer);
-        } else {
-          ansCard.appendChild(el("pre", "raw-json-pre", trace.final_answer || "(empty final_answer)"));
-        }
-
-        // Citation verification summary
-        const citBox = el("div", "citation-box");
-        const citTop = el("div", "run-item-badges");
-        citTop.appendChild(el("strong", "", "Citation Verification:"));
-        citTop.appendChild(el("span", groundedBadgeClass(gRatio), "Grounded Ratio: " + gRatio.toFixed(4)));
-        citTop.appendChild(el("span", "badge badge-slate", "Total Citations: " + totalCit));
-        citTop.appendChild(
-          el(
-            "span",
-            "badge badge-ok",
-            "Valid IDs: [" + (Array.isArray(cv.valid_citations) ? cv.valid_citations.join(", ") : "") + "]"
-          )
-        );
-        if (Array.isArray(cv.invalid_citations) && cv.invalid_citations.length > 0) {
-          citTop.appendChild(el("span", "badge badge-err", "Invalid IDs: [" + cv.invalid_citations.join(", ") + "]"));
-        }
-        if (Array.isArray(cv.uncited_evidence_ids) && cv.uncited_evidence_ids.length > 0) {
-          citTop.appendChild(el("span", "badge badge-slate", "Uncited IDs: [" + cv.uncited_evidence_ids.join(", ") + "]"));
-        }
-        citBox.appendChild(citTop);
-        if (Array.isArray(cv.warnings) && cv.warnings.length > 0) {
-          const warnUl = el("ul", "banner-list");
-          for (const w of cv.warnings) {
-            warnUl.appendChild(el("li", "", String(w)));
-          }
-          citBox.appendChild(warnUl);
-        }
-        ansCard.appendChild(citBox);
-
-        if (state.showRawTraceJson) {
-          const rawWrap = el("div", "");
-          rawWrap.style.marginTop = "12px";
-          rawWrap.appendChild(el("pre", "raw-json-pre", JSON.stringify(trace, null, 2)));
-          ansCard.appendChild(rawWrap);
-        }
-
-        els.mainPane.appendChild(ansCard);
       }
 
       function _collectFallbacksFromSteps(steps) {
