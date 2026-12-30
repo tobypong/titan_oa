@@ -542,6 +542,8 @@ Full per-claim verdicts and rationales are saved in [`outputs/grounding_audit_re
    `evals/run_eval.py` scores `required_facts`, `forbidden_claims`, and `answer_relevance` via deterministic keyword/regex checks rather than semantic entailment, which avoids LLM-judge bias and cost but cannot verify subtle numerical misinterpretations or paraphrased nuances.
 5. **Sequential Tool Dispatch in Multi-Step Loops:**
    In `multi-step` mode, the agent executes one tool call per step sequentially (`39.2s` average latency on `cross_tool_synthesis` questions vs. `13.3s–16.8s` on single-tool categories).
+6. **No Dynamic Token-Budget Context Compactor on Synthesis:**
+   Tool outputs are deterministically bounded per item (`3,500` chars per Wikipedia extract, `1,200` chars per arXiv/OpenAlex abstract, and compact pre-aggregated statistical summaries for FRED), planner prompts compress accumulated evidence to `280`-char previews, and Stage-1 relevance filtering prunes unselected items before synthesis. However, there is no total token/character-budget compactor or rolling summarizer for the full snippets sent to synthesis; if a 10-step run selects many long Wikipedia extracts, large-context models like Gemini handle it easily, whereas tight-TPM or smaller-context backends (e.g., Groq free tier or local 8k Ollama models) could hit context-length or `413`/`429` limits.
 
 ### What We Would Build Next
 
@@ -549,3 +551,4 @@ Full per-claim verdicts and rationales are saved in [`outputs/grounding_audit_re
 - **Persistent Cross-Run Circuit Breaker & Response Cache:** Persist `CircuitBreaker` state (`state`, `opened_at`, `failure_count`) and short-TTL tool response caches in SQLite (`traces/traces.db`) so repeated CLI runs skip known rate-limited endpoints immediately.
 - **Async Parallel Tool Execution (`httpx.AsyncClient`):** Execute independent tool calls concurrently inside a single ReAct step (`asyncio.gather`) to reduce cross-tool synthesis latency.
 - **Automated Retry-with-Correction on Grounding Failures:** Feed flagged claims from `GroundingVerifier` (`unsupported` / `partially_supported`) into an optional corrective synthesis pass when `--verify` detects an unsupported claim.
+- **Provider-Aware Context Budget & Rolling Compaction:** Add a configurable token/character budget in `_build_synthesis_prompts()` (e.g., proportional per-snippet capping or rolling extractive compaction when total synthesis context exceeds a provider's safe TPM/context ceiling).
