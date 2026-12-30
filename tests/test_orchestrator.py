@@ -7,7 +7,7 @@ from pathlib import Path
 import httpx
 import pytest
 
-from research_agent.config import Config
+from research_agent.config import Config, load_config
 from research_agent.llm.base import LLMError
 from research_agent.models import EvidenceItem, ToolResult
 from research_agent.orchestrator import (
@@ -818,8 +818,445 @@ def test_normalize_sources_markdown_and_agent_run_bulleted_sources() -> None:
     lines = resp.answer.split("## Sources\n", 1)[1].strip().splitlines()
     assert lines == [
         "- [1] Basel III — 123456, 2025-11-12, https://en.wikipedia.org/wiki/Basel_III",
-        "- [2] Unemployment Rate (UNRATE) — UNRATE, 2025-04-01, https://fred.stlouisfed.org/series/UNRATE",
+        "- [2] Unemployment Rate (UNRATE) — UNRATE, 2025-01-01, https://fred.stlouisfed.org/series/UNRATE",
     ]
     assert resp.citation_verification.grounded_ratio == 1.0
     assert resp.citation_verification.valid_citations == [1, 2]
     assert resp.citation_verification.invalid_citations == []
+
+
+def test_default_max_steps_is_ten_and_confidence_threshold(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.delenv("MAX_STEPS", raising=False)
+    monkeypatch.delenv("CONFIDENCE_THRESHOLD", raising=False)
+    monkeypatch.setattr("research_agent.config.load_dotenv", lambda *a, **kw: False)
+    empty_env = tmp_path / ".env.empty"
+    empty_env.write_text("", encoding="utf-8")
+
+    assert Config().max_steps == 10
+    assert Config().confidence_threshold == pytest.approx(0.80)
+    loaded = load_config(env_path=empty_env)
+    assert loaded.max_steps == 10
+    assert loaded.confidence_threshold == pytest.approx(0.80)
+
+    llm = FakeLLMProvider(
+        json_responses=[
+            {
+                "action": "call_tool",
+                "reasoning": f"Step {i}",
+                "tool_name": "wikipedia",
+                "tool_args": {"query": f"Basel topic {i}", "max_results": 1},
+            }
+            for i in range(10)
+        ],
+        text_responses=[
+            "## Answer\nBasel rules covered [1].\n\n"
+            "## Analysis & Caveats\nReached default 10-step budget.\n\n"
+            "## Sources\n- [1] Basel III — https://en.wikipedia.org/wiki/Basel_III"
+        ],
+    )
+    with (
+        httpx.Client(transport=make_wikipedia_transport()) as wiki_c,
+        httpx.Client(transport=make_arxiv_transport()) as arxiv_c,
+        httpx.Client(transport=make_fred_transport()) as fred_c,
+    ):
+        registry = _build_offline_registry(wiki_c, arxiv_c, fred_c)
+        executor = ReliableToolExecutor(registry, sleep_fn=lambda _: None)
+        agent = ResearchAgent(llm, registry, executor, config=None)
+        resp = agent.run("Basel III capital rules", mode="multi-step", max_steps=None)
+
+    assert resp.trace.status == "max_steps_reached"
+    assert len(resp.trace.steps) == 10
+    assert len(llm.json_calls) == 10
+
+
+@pytest.mark.parametrize(
+    "raw_body,expected_used_ids,expected_first_title,expected_second_title,expected_body_check",
+    [
+        (
+            "Basel III sets capital rules [1] while UNRATE is 4.1% [3].",
+            ["1", "3"],
+            "Basel III",
+            "Unemployment Rate (UNRATE)",
+            "Basel III sets capital rules [1] while UNRATE is 4.1% [2].",
+        ),
+        (
+            "UNRATE is 4.1% [3], complementing Basel III [1].",
+            ["3", "1"],
+            "Unemployment Rate (UNRATE)",
+            "Basel III",
+            "UNRATE is 4.1% [1], complementing Basel III [2].",
+        ),
+    ],
+)
+def test_relevant_source_pruning_and_contiguous_renumbering(
+    raw_body: str,
+    expected_used_ids: list[str],
+    expected_first_title: str,
+    expected_second_title: str,
+    expected_body_check: str,
+) -> None:
+    llm = FakeLLMProvider(
+        json_responses=[
+            {
+                "action": "call_tool",
+                "reasoning": "Fetch Wikipedia and FRED evidence.",
+                "tool_calls": [
+                    {"tool_name": "wikipedia", "tool_args": {"query": "Basel III", "max_results": 2}},
+                    {"tool_name": "fred", "tool_args": {"series_id": "UNRATE"}},
+                ],
+            }
+        ],
+        text_responses=[
+            f"## Answer\n{raw_body}\n\n"
+            "## Analysis & Caveats\nOnly directly relevant sources cited.\n\n"
+            "## Sources\n"
+            "- [1] Basel III — https://en.wikipedia.org/wiki/Basel_III\n"
+            "- [2] Capital requirement — https://en.wikipedia.org/wiki/Capital_requirement\n"
+            "- [3] Unemployment Rate (UNRATE) — https://fred.stlouisfed.org/series/UNRATE"
+        ],
+    )
+    with (
+        httpx.Client(transport=make_wikipedia_transport()) as wiki_c,
+        httpx.Client(transport=make_arxiv_transport()) as arxiv_c,
+        httpx.Client(transport=make_fred_transport()) as fred_c,
+    ):
+        registry = _build_offline_registry(wiki_c, arxiv_c, fred_c)
+        executor = ReliableToolExecutor(registry, sleep_fn=lambda _: None)
+        agent = ResearchAgent(llm, registry, executor)
+        resp = agent.run("Basel III and US unemployment", mode="single-pass")
+
+    assert expected_body_check in resp.answer
+    assert "Capital_requirement" not in resp.answer
+
+    source_lines = resp.answer.split("## Sources\n", 1)[1].strip().splitlines()
+    assert len(source_lines) == 2
+    assert source_lines[0].startswith(f"- [1] {expected_first_title}")
+    assert source_lines[1].startswith(f"- [2] {expected_second_title}")
+
+    assert [e.id for e in resp.evidence] == ["1", "2"]
+    assert [e.title for e in resp.evidence] == [expected_first_title, expected_second_title]
+    raw_retrieved_count = sum(
+        len(st.tool_result.evidence)
+        for st in resp.trace.steps
+        if st.tool_result is not None
+    )
+    assert raw_retrieved_count == 3
+
+    assert resp.trace.metadata["retrieved_evidence_count"] == 3
+    assert resp.trace.metadata["evidence_count"] == 2
+    assert resp.trace.metadata["used_evidence_ids"] == expected_used_ids
+    assert resp.trace.metadata["filtered_out_evidence_ids"] == ["2"]
+    assert resp.citation_verification.uncited_evidence_ids == ["2"]
+    assert resp.citation_verification.valid_citations == [1, 2]
+    assert resp.citation_verification.invalid_citations == []
+    assert resp.citation_verification.grounded_ratio == 1.0
+
+
+@pytest.mark.parametrize(
+    "synthesized_text,expect_invalid_99,expect_ungrounded_url",
+    [
+        (
+            "## Answer\nBasel III sets capital rules [1] and fabricated claim [99].\n\n"
+            "## Sources\n- [1] Basel III — https://en.wikipedia.org/wiki/Basel_III",
+            True,
+            False,
+        ),
+        (
+            "## Answer\nBasel III sets capital rules [1] per https://evil.example/fake.\n\n"
+            "## Sources\n- [1] Basel III — https://en.wikipedia.org/wiki/Basel_III",
+            False,
+            True,
+        ),
+        (
+            "## Answer\nBasel III sets capital rules [1].\n\n"
+            "## Sources\n"
+            "- [1] Basel III — https://en.wikipedia.org/wiki/Basel_III\n"
+            "- [2] Fake — https://evil.example/fake",
+            False,
+            True,
+        ),
+    ],
+)
+def test_relevant_source_compaction_flags_invalid_and_ungrounded_urls(
+    synthesized_text: str,
+    expect_invalid_99: bool,
+    expect_ungrounded_url: bool,
+) -> None:
+    llm = FakeLLMProvider(
+        json_responses=[
+            {
+                "action": "call_tool",
+                "reasoning": "Fetch Wikipedia Basel III.",
+                "tool_name": "wikipedia",
+                "tool_args": {"query": "Basel III", "max_results": 2},
+            },
+            {"action": "synthesize", "reasoning": "Done."},
+        ],
+        text_responses=[synthesized_text],
+    )
+    with (
+        httpx.Client(transport=make_wikipedia_transport()) as wiki_c,
+        httpx.Client(transport=make_arxiv_transport()) as arxiv_c,
+        httpx.Client(transport=make_fred_transport()) as fred_c,
+    ):
+        registry = _build_offline_registry(wiki_c, arxiv_c, fred_c)
+        executor = ReliableToolExecutor(registry, sleep_fn=lambda _: None)
+        agent = ResearchAgent(llm, registry, executor)
+        resp = agent.run("What is Basel III?")
+
+    cv = resp.citation_verification
+    assert cv.grounded_ratio < 1.0
+    if expect_invalid_99:
+        assert cv.invalid_citations == [99]
+        assert any("Out-of-range citation" in w for w in cv.warnings)
+    if expect_ungrounded_url:
+        assert any("https://evil.example/fake" in w for w in cv.warnings)
+
+
+def test_confidence_gate_nudges_and_recovers_with_new_tool_call() -> None:
+    llm = FakeLLMProvider(
+        json_responses=[
+            {
+                "action": "call_tool",
+                "reasoning": "Fetch Wikipedia overview.",
+                "tool_name": "wikipedia",
+                "tool_args": {"query": "Federal Reserve 2008", "max_results": 1},
+                "confidence": 0.4,
+            },
+            {
+                "action": "synthesize",
+                "reasoning": "Trying to synthesize early.",
+                "confidence": 0.45,
+                "missing_gaps": ["FRED WALCL data"],
+            },
+            {
+                "action": "call_tool",
+                "reasoning": "Address missing gap by fetching WALCL from FRED.",
+                "tool_name": "fred",
+                "tool_args": {"series_id": "WALCL"},
+                "confidence": 0.65,
+            },
+            {
+                "action": "synthesize",
+                "reasoning": "Now have both Wikipedia and FRED WALCL evidence.",
+                "confidence": 0.92,
+                "relevant_evidence_ids": ["1", "2"],
+            },
+        ],
+        text_responses=[
+            "## Answer\nFed balance sheet policy [1] is reflected in WALCL [2].\n\n"
+            "## Analysis & Caveats\nRecovered after confidence gate.\n\n"
+            "## Sources\n"
+            "- [1] Basel III — https://en.wikipedia.org/wiki/Basel_III\n"
+            "- [2] WALCL — https://fred.stlouisfed.org/series/WALCL"
+        ],
+    )
+    with (
+        httpx.Client(transport=make_wikipedia_transport()) as wiki_c,
+        httpx.Client(transport=make_arxiv_transport()) as arxiv_c,
+        httpx.Client(transport=make_fred_transport()) as fred_c,
+    ):
+        registry = _build_offline_registry(wiki_c, arxiv_c, fred_c)
+        executor = ReliableToolExecutor(registry, sleep_fn=lambda _: None)
+        agent = ResearchAgent(llm, registry, executor)
+        resp = agent.run("Fed 2008 policy and balance sheet", mode="multi-step")
+
+    assert resp.trace.status == "completed"
+    assert [st.decision for st in resp.trace.steps] == [
+        "call_tool",
+        "confidence_gate_continue",
+        "call_tool",
+        "synthesize",
+    ]
+    assert "[CONFIDENCE_GATE_CONTINUE]" in llm.json_calls[2]["user_prompt"]
+    assert "FRED WALCL data" in llm.json_calls[2]["user_prompt"]
+    assert resp.trace.metadata["confidence_gate_triggers"] == 1
+    assert resp.trace.metadata["final_confidence"] == pytest.approx(0.92)
+
+
+def test_confidence_gate_max_two_nudges_and_omitted_confidence_defaults_one() -> None:
+    # 3 consecutive low-confidence synthesize attempts -> first 2 gated, 3rd synthesizes
+    llm_gated = FakeLLMProvider(
+        json_responses=[
+            {
+                "action": "call_tool",
+                "reasoning": "Fetch Wikipedia.",
+                "tool_name": "wikipedia",
+                "tool_args": {"query": "Basel III", "max_results": 1},
+            },
+            {"action": "synthesize", "reasoning": "Try 1", "confidence": 0.30, "missing_gaps": ["gap1"]},
+            {"action": "synthesize", "reasoning": "Try 2", "confidence": 0.30, "missing_gaps": ["gap2"]},
+            {"action": "synthesize", "reasoning": "Try 3", "confidence": 0.30, "missing_gaps": ["gap3"]},
+        ],
+        text_responses=[
+            "## Answer\nBasel III rules [1].\n\n## Sources\n- [1] https://en.wikipedia.org/wiki/Basel_III"
+        ],
+    )
+    # Omitted confidence defaults to 1.0 -> zero gate triggers
+    llm_default = FakeLLMProvider(
+        json_responses=[
+            {
+                "action": "call_tool",
+                "reasoning": "Fetch Wikipedia.",
+                "tool_name": "wikipedia",
+                "tool_args": {"query": "Basel III", "max_results": 1},
+            },
+            {"action": "synthesize", "reasoning": "Omitted confidence"},
+        ],
+        text_responses=[
+            "## Answer\nBasel III rules [1].\n\n## Sources\n- [1] https://en.wikipedia.org/wiki/Basel_III"
+        ],
+    )
+    with (
+        httpx.Client(transport=make_wikipedia_transport()) as wiki_c,
+        httpx.Client(transport=make_arxiv_transport()) as arxiv_c,
+        httpx.Client(transport=make_fred_transport()) as fred_c,
+    ):
+        registry = _build_offline_registry(wiki_c, arxiv_c, fred_c)
+        executor = ReliableToolExecutor(registry, sleep_fn=lambda _: None)
+
+        resp_gated = ResearchAgent(llm_gated, registry, executor).run("Basel III", mode="multi-step")
+        resp_default = ResearchAgent(llm_default, registry, executor).run("Basel III", mode="multi-step")
+
+    assert [st.decision for st in resp_gated.trace.steps] == [
+        "call_tool",
+        "confidence_gate_continue",
+        "confidence_gate_continue",
+        "synthesize",
+    ]
+    assert resp_gated.trace.metadata["confidence_gate_triggers"] == 2
+    assert resp_gated.trace.metadata["final_confidence"] == pytest.approx(0.30)
+
+    assert [st.decision for st in resp_default.trace.steps] == ["call_tool", "synthesize"]
+    assert resp_default.trace.metadata["confidence_gate_triggers"] == 0
+    assert resp_default.trace.metadata["final_confidence"] == pytest.approx(1.0)
+
+
+@pytest.mark.parametrize(
+    "audit_suffix,raw_sources_extra,expect_invalid_99,expect_ungrounded_url",
+    [
+        ("", "", False, False),
+        (" Also see [99].", "", True, False),
+        (" Also see https://evil.example/phish.", "", False, True),
+        ("", "\n- [99] Evil — https://evil.example/phish", False, True),
+    ],
+)
+def test_two_stage_relevance_filtering_pre_synthesis_and_post_synthesis_audit(
+    audit_suffix: str,
+    raw_sources_extra: str,
+    expect_invalid_99: bool,
+    expect_ungrounded_url: bool,
+) -> None:
+    noisy_title = "Noisy Off-Topic Article About Potatoes"
+    noisy_url = "https://en.wikipedia.org/wiki/Potato_farming_history"
+    noisy_snippet = "Potato farming yields in 19th century Europe are unrelated to banking."
+
+    wiki_transport = make_wikipedia_transport(
+        search_hits=[
+            {"pageid": 101, "title": "Basel III", "snippet": "Basel III capital framework"},
+            {"pageid": 202, "title": noisy_title, "snippet": "Unrelated potato snippet"},
+        ],
+        pages_by_id={
+            "101": {
+                "pageid": 101,
+                "title": "Basel III",
+                "fullurl": "https://en.wikipedia.org/wiki/Basel_III",
+                "extract": "Basel III sets global bank capital adequacy rules.",
+            },
+            "202": {
+                "pageid": 202,
+                "title": noisy_title,
+                "fullurl": noisy_url,
+                "extract": noisy_snippet,
+            },
+        },
+    )
+
+    # Stage 1: planner selects ["1", "3"] (pruning noisy item "2").
+    # Synthesizer receives [1] -> orig "1" and [2] -> orig "3", and cites ONLY [2] (orig "3").
+    llm = FakeLLMProvider(
+        json_responses=[
+            {
+                "action": "call_tool",
+                "reasoning": "Search Wikipedia.",
+                "tool_name": "wikipedia",
+                "tool_args": {"query": "Basel III", "max_results": 2},
+                "confidence": 0.5,
+            },
+            {
+                "action": "call_tool",
+                "reasoning": "Search FRED UNRATE.",
+                "tool_name": "fred",
+                "tool_args": {"series_id": "UNRATE"},
+                "confidence": 0.7,
+            },
+            {
+                "action": "synthesize",
+                "reasoning": "Select only relevant items 1 and 3, drop noisy item 2.",
+                "confidence": 0.95,
+                "relevant_evidence_ids": ["1", "3"],
+            },
+        ],
+        text_responses=[
+            f"## Answer\nUS unemployment rate is tracked via UNRATE [2].{audit_suffix}\n\n"
+            "## Analysis & Caveats\nTwo-stage relevance filtering applied.\n\n"
+            "## Sources\n"
+            "- [1] Basel III — https://en.wikipedia.org/wiki/Basel_III\n"
+            f"- [2] Unemployment Rate (UNRATE) — https://fred.stlouisfed.org/series/UNRATE{raw_sources_extra}"
+        ],
+    )
+    with (
+        httpx.Client(transport=wiki_transport) as wiki_c,
+        httpx.Client(transport=make_arxiv_transport()) as arxiv_c,
+        httpx.Client(transport=make_fred_transport()) as fred_c,
+    ):
+        registry = _build_offline_registry(wiki_c, arxiv_c, fred_c)
+        executor = ReliableToolExecutor(registry, sleep_fn=lambda _: None)
+        agent = ResearchAgent(llm, registry, executor)
+        resp = agent.run("What is current US unemployment?", mode="multi-step")
+
+    # Stage 1 assertions: noisy item [2] completely absent from synthesis user_prompt
+    synth_user = llm.text_calls[0]["user_prompt"]
+    assert noisy_title not in synth_user
+    assert noisy_url not in synth_user
+    assert noisy_snippet not in synth_user
+    assert "Basel III" in synth_user
+    assert "UNRATE" in synth_user
+    assert resp.trace.metadata["pre_synthesis_selected_ids"] == ["1", "3"]
+    assert resp.trace.metadata["pruned_pre_synthesis_ids"] == ["2"]
+
+    # Stage 2 assertions: cited synthesis item [2] (orig "3") renumbered to [1]
+    assert "UNRATE [1]." in resp.answer
+    source_lines = resp.answer.split("## Sources\n", 1)[1].strip().splitlines()
+    assert len(source_lines) == 1
+    assert source_lines[0].startswith("- [1] Unemployment Rate (UNRATE)")
+    assert "Basel_III" not in resp.answer
+    assert noisy_url not in resp.answer
+
+    assert [e.id for e in resp.evidence] == ["1"]
+    assert resp.evidence[0].identifier == "UNRATE"
+    raw_retrieved_count = sum(
+        len(st.tool_result.evidence)
+        for st in resp.trace.steps
+        if st.tool_result is not None
+    )
+    assert raw_retrieved_count == 3
+    assert resp.trace.metadata["retrieved_evidence_count"] == 3
+    assert resp.trace.metadata["evidence_count"] == 1
+    assert resp.trace.metadata["used_evidence_ids"] == ["3"]
+    assert resp.trace.metadata["filtered_out_evidence_ids"] == ["1", "2"]
+
+    cv = resp.citation_verification
+    if not expect_invalid_99 and not expect_ungrounded_url:
+        assert cv.grounded_ratio == 1.0
+        assert cv.valid_citations == [1]
+        assert cv.invalid_citations == []
+    else:
+        assert cv.grounded_ratio < 1.0
+        if expect_invalid_99:
+            assert cv.invalid_citations == [99]
+        if expect_ungrounded_url:
+            assert any("https://evil.example/phish" in w for w in cv.warnings)

@@ -85,7 +85,8 @@ class Config:
     fred_api_key: str | None = None
     traces_dir: str = "traces"
     http_timeout_s: float = 30.0
-    max_steps: int = 4
+    max_steps: int = 10
+    confidence_threshold: float = 0.80
 
     def __post_init__(self) -> None:
         self.llm_provider = (self.llm_provider or "auto").strip().lower()
@@ -97,6 +98,10 @@ class Config:
             raise ValueError(f"http_timeout_s must be > 0, got {self.http_timeout_s}")
         if self.max_steps < 1:
             raise ValueError(f"max_steps must be >= 1, got {self.max_steps}")
+        if not (0.0 <= float(self.confidence_threshold) <= 1.0):
+            raise ValueError(
+                f"confidence_threshold must be between 0.0 and 1.0, got {self.confidence_threshold}"
+            )
 
     def safe_summary(self) -> dict[str, Any]:
         """Return a non-secret configuration summary with boolean key flags."""
@@ -113,6 +118,7 @@ class Config:
             "traces_dir": self.traces_dir,
             "http_timeout_s": self.http_timeout_s,
             "max_steps": self.max_steps,
+            "confidence_threshold": self.confidence_threshold,
         }
 
     def __repr__(self) -> str:
@@ -132,7 +138,8 @@ class Config:
             f"fred_api_key={_mask(self.fred_api_key)}, "
             f"traces_dir={self.traces_dir!r}, "
             f"http_timeout_s={self.http_timeout_s!r}, "
-            f"max_steps={self.max_steps!r}"
+            f"max_steps={self.max_steps!r}, "
+            f"confidence_threshold={self.confidence_threshold!r}"
             ")"
         )
 
@@ -163,11 +170,17 @@ def load_config(env_path: str | Path | None = None) -> Config:
     except ValueError as exc:
         raise ValueError(f"Invalid HTTP_TIMEOUT_S value: {timeout_raw!r}") from exc
 
-    max_steps_raw = _clean_env_str("MAX_STEPS", "4") or "4"
+    max_steps_raw = _clean_env_str("MAX_STEPS", "10") or "10"
     try:
         max_steps = int(max_steps_raw)
     except ValueError as exc:
         raise ValueError(f"Invalid MAX_STEPS value: {max_steps_raw!r}") from exc
+
+    conf_raw = _clean_env_str("CONFIDENCE_THRESHOLD", "0.80") or "0.80"
+    try:
+        confidence_threshold = float(conf_raw)
+    except ValueError as exc:
+        raise ValueError(f"Invalid CONFIDENCE_THRESHOLD value: {conf_raw!r}") from exc
 
     return Config(
         llm_provider=llm_provider,
@@ -182,4 +195,5 @@ def load_config(env_path: str | Path | None = None) -> Config:
         traces_dir=traces_dir,
         http_timeout_s=http_timeout_s,
         max_steps=max_steps,
+        confidence_threshold=confidence_threshold,
     )

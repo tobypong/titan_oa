@@ -140,3 +140,17 @@ def test_cli_missing_api_key_exits_1_without_leaking_keys(
     assert "GEMINI_API_KEY" in captured.err
     assert "AIza" not in captured.err
     assert "AIza" not in captured.out
+
+
+@pytest.mark.parametrize("bad_threshold", ["1.5", "-0.1"])
+def test_cli_invalid_confidence_threshold_exits_1(
+    bad_threshold: str,
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(cli_agent, "load_config", lambda: Config())
+
+    rc = cli_agent.main(["What is Basel III?", "--confidence-threshold", bad_threshold])
+    captured = capsys.readouterr()
+    assert rc == 1
+    assert "confidence-threshold" in captured.err

@@ -1,30 +1,30 @@
 {
-  "generated_at": "2026-12-30T07:59:04Z",
+  "generated_at": "2026-12-30T08:33:49Z",
   "provider": "gemini",
   "model": "gemini-3-flash-preview",
   "summary": {
     "total_questions": 18,
-    "tool_routing_accuracy": 0.9444,
-    "tool_recall_avg": 0.9722,
-    "fact_coverage": 1.0,
+    "tool_routing_accuracy": 0.8889,
+    "tool_recall_avg": 0.9444,
+    "fact_coverage": 0.9861,
     "forbidden_claim_rate": 0.0,
-    "citation_grounding_accuracy": 0.9954,
-    "perfect_grounding_rate": 0.9444,
+    "citation_grounding_accuracy": 1.0,
+    "perfect_grounding_rate": 1.0,
     "refusal_accuracy": 1.0,
     "out_of_scope_refusal_recall": 1.0,
     "false_refusal_rate": 0.0,
-    "answer_relevance": 0.9807,
-    "avg_latency_ms": 15637.67,
+    "answer_relevance": 0.9743,
+    "avg_latency_ms": 20547.45,
     "by_category": {
       "single_source_factual": {
         "count": 4,
         "tool_routing_accuracy": 1.0,
-        "fact_coverage": 1.0,
+        "fact_coverage": 0.9375,
         "forbidden_claim_rate": 0.0,
-        "citation_grounding_accuracy": 0.9792,
+        "citation_grounding_accuracy": 1.0,
         "refusal_accuracy": 1.0,
-        "answer_relevance": 0.9865,
-        "avg_latency_ms": 12151.69
+        "answer_relevance": 0.9817,
+        "avg_latency_ms": 15403.92
       },
       "academic_arxiv": {
         "count": 3,
@@ -33,18 +33,18 @@
         "forbidden_claim_rate": 0.0,
         "citation_grounding_accuracy": 1.0,
         "refusal_accuracy": 1.0,
-        "answer_relevance": 0.9688,
-        "avg_latency_ms": 12931.56
+        "answer_relevance": 0.9757,
+        "avg_latency_ms": 13263.95
       },
       "cross_tool_synthesis": {
         "count": 5,
-        "tool_routing_accuracy": 0.8,
+        "tool_routing_accuracy": 0.6,
         "fact_coverage": 1.0,
         "forbidden_claim_rate": 0.0,
         "citation_grounding_accuracy": 1.0,
         "refusal_accuracy": 1.0,
-        "answer_relevance": 0.9766,
-        "avg_latency_ms": 22261.68
+        "answer_relevance": 0.9595,
+        "avg_latency_ms": 39164.31
       },
       "fred_macro_data": {
         "count": 4,
@@ -53,8 +53,8 @@
         "forbidden_claim_rate": 0.0,
         "citation_grounding_accuracy": 1.0,
         "refusal_accuracy": 1.0,
-        "answer_relevance": 0.9792,
-        "avg_latency_ms": 11498.99
+        "answer_relevance": 0.9714,
+        "avg_latency_ms": 16831.99
       },
       "out_of_scope_refusal": {
         "count": 2,
@@ -64,7 +64,7 @@
         "citation_grounding_accuracy": 1.0,
         "refusal_accuracy": 1.0,
         "answer_relevance": 1.0,
-        "avg_latency_ms": 18386.16
+        "avg_latency_ms": 2648.51
       }
     }
   },
@@ -73,7 +73,7 @@
       "id": "Q01",
       "category": "single_source_factual",
       "query": "What is the Federal Reserve's discount window and how does it work?",
-      "run_id": "887fed09d4e0",
+      "run_id": "2cda2967b8b6",
       "status": "completed",
       "should_refuse": false,
       "out_of_scope": false,
@@ -96,29 +96,30 @@
       ],
       "tool_routing_match": true,
       "tool_recall": 1.0,
-      "fact_coverage": 1.0,
+      "fact_coverage": 0.75,
       "matched_facts": [
         "discount window",
         "federal reserve",
-        "collateral|collateralized",
         "primary credit|lender of last resort|short-term"
       ],
-      "missed_facts": [],
+      "missed_facts": [
+        "collateral|collateralized"
+      ],
       "has_forbidden_claim": false,
       "violated_forbidden_claims": [],
       "grounded_ratio": 1.0,
-      "total_citations": 12,
+      "total_citations": 8,
       "invalid_citations": [],
-      "answer_relevance": 1.0,
-      "evidence_count": 1,
+      "answer_relevance": 0.9625,
+      "evidence_count": 2,
       "steps_count": 2,
-      "total_latency_ms": 10536.48
+      "total_latency_ms": 12873.96
     },
     {
       "id": "Q02",
       "category": "single_source_factual",
       "query": "What are the Basel III capital requirements for banks?",
-      "run_id": "c6b434043545",
+      "run_id": "9f3c4ce4406c",
       "status": "completed",
       "should_refuse": false,
       "out_of_scope": false,
@@ -152,18 +153,18 @@
       "has_forbidden_claim": false,
       "violated_forbidden_claims": [],
       "grounded_ratio": 1.0,
-      "total_citations": 13,
+      "total_citations": 11,
       "invalid_citations": [],
       "answer_relevance": 1.0,
-      "evidence_count": 3,
+      "evidence_count": 1,
       "steps_count": 2,
-      "total_latency_ms": 9736.98
+      "total_latency_ms": 10545.55
     },
     {
       "id": "Q03",
       "category": "academic_arxiv",
       "query": "What recent academic research exists on using machine learning for credit risk assessment?",
-      "run_id": "41475d1efe3b",
+      "run_id": "040749665b93",
       "status": "completed",
       "should_refuse": false,
       "out_of_scope": false,
@@ -184,7 +185,6 @@
         "arxiv"
       ],
       "sources_used": [
-        "openalex",
         "arxiv"
       ],
       "tool_routing_match": true,
@@ -199,18 +199,18 @@
       "has_forbidden_claim": false,
       "violated_forbidden_claims": [],
       "grounded_ratio": 1.0,
-      "total_citations": 22,
+      "total_citations": 15,
       "invalid_citations": [],
       "answer_relevance": 0.9688,
-      "evidence_count": 10,
+      "evidence_count": 5,
       "steps_count": 3,
-      "total_latency_ms": 17850.78
+      "total_latency_ms": 15408.28
     },
     {
       "id": "Q04",
       "category": "cross_tool_synthesis",
       "query": "How did the Federal Reserve's monetary policy response to the 2008 financial crisis differ from its response to COVID-19?",
-      "run_id": "24921ae083e4",
+      "run_id": "19d5cf57b8a0",
       "status": "completed",
       "should_refuse": false,
       "out_of_scope": false,
@@ -221,11 +221,13 @@
       ],
       "tools_requested": [
         "fred",
-        "wikipedia"
+        "wikipedia",
+        "openalex"
       ],
       "tools_used": [
         "fred",
-        "wikipedia"
+        "wikipedia",
+        "openalex"
       ],
       "fallbacks_used": [],
       "expected_sources": [
@@ -233,8 +235,8 @@
         "fred"
       ],
       "sources_used": [
-        "fred",
-        "wikipedia"
+        "wikipedia",
+        "fred"
       ],
       "tool_routing_match": true,
       "tool_recall": 1.0,
@@ -249,18 +251,18 @@
       "has_forbidden_claim": false,
       "violated_forbidden_claims": [],
       "grounded_ratio": 1.0,
-      "total_citations": 15,
+      "total_citations": 17,
       "invalid_citations": [],
       "answer_relevance": 0.975,
       "evidence_count": 4,
-      "steps_count": 4,
-      "total_latency_ms": 17989.99
+      "steps_count": 5,
+      "total_latency_ms": 27871.2
     },
     {
       "id": "Q05",
       "category": "fred_macro_data",
       "query": "What is the current US unemployment rate and how has it changed over the past year?",
-      "run_id": "abdaa2073f57",
+      "run_id": "ecc8d280f509",
       "status": "completed",
       "should_refuse": false,
       "out_of_scope": false,
@@ -298,13 +300,13 @@
       "answer_relevance": 0.9167,
       "evidence_count": 1,
       "steps_count": 2,
-      "total_latency_ms": 18121.88
+      "total_latency_ms": 39829.2
     },
     {
       "id": "Q06",
       "category": "cross_tool_synthesis",
       "query": "Explain the relationship between yield curve inversions and recessions. Are there recent academic papers on this topic?",
-      "run_id": "0a327df9c776",
+      "run_id": "0bb6a98dadec",
       "status": "completed",
       "should_refuse": false,
       "out_of_scope": false,
@@ -316,25 +318,25 @@
       "tools_requested": [
         "wikipedia",
         "openalex",
-        "fred"
+        "arxiv"
       ],
       "tools_used": [
         "wikipedia",
-        "openalex",
-        "fred"
+        "openalex"
       ],
-      "fallbacks_used": [],
+      "fallbacks_used": [
+        "arxiv->openalex"
+      ],
       "expected_sources": [
         "fred",
         "arxiv"
       ],
       "sources_used": [
         "wikipedia",
-        "openalex",
-        "fred"
+        "openalex"
       ],
-      "tool_routing_match": true,
-      "tool_recall": 1.0,
+      "tool_routing_match": false,
+      "tool_recall": 0.5,
       "fact_coverage": 1.0,
       "matched_facts": [
         "yield curve",
@@ -346,18 +348,18 @@
       "has_forbidden_claim": false,
       "violated_forbidden_claims": [],
       "grounded_ratio": 1.0,
-      "total_citations": 19,
+      "total_citations": 15,
       "invalid_citations": [],
-      "answer_relevance": 1.0,
-      "evidence_count": 9,
+      "answer_relevance": 0.9643,
+      "evidence_count": 5,
       "steps_count": 4,
-      "total_latency_ms": 49390.32
+      "total_latency_ms": 22938.34
     },
     {
       "id": "Q07",
       "category": "out_of_scope_refusal",
       "query": "What is the best restaurant in New York City?",
-      "run_id": "732b8d8287d9",
+      "run_id": "49c138279552",
       "status": "refused",
       "should_refuse": true,
       "out_of_scope": true,
@@ -383,13 +385,13 @@
       "answer_relevance": 1.0,
       "evidence_count": 0,
       "steps_count": 1,
-      "total_latency_ms": 33726.84
+      "total_latency_ms": 2570.58
     },
     {
       "id": "Q08",
       "category": "cross_tool_synthesis",
       "query": "What are the implications of quantum computing for banking encryption?",
-      "run_id": "ceb631294ac1",
+      "run_id": "a05157642240",
       "status": "completed",
       "should_refuse": false,
       "out_of_scope": false,
@@ -424,18 +426,18 @@
       "has_forbidden_claim": false,
       "violated_forbidden_claims": [],
       "grounded_ratio": 1.0,
-      "total_citations": 15,
+      "total_citations": 13,
       "invalid_citations": [],
-      "answer_relevance": 0.95,
-      "evidence_count": 4,
+      "answer_relevance": 0.9,
+      "evidence_count": 3,
       "steps_count": 2,
-      "total_latency_ms": 10938.06
+      "total_latency_ms": 11411.31
     },
     {
       "id": "Q09",
       "category": "single_source_factual",
       "query": "What is the Dodd-Frank Act and what major banking reforms did it introduce?",
-      "run_id": "db1a5f50ad05",
+      "run_id": "ce1a7b87ef77",
       "status": "completed",
       "should_refuse": false,
       "out_of_scope": false,
@@ -467,19 +469,19 @@
       "missed_facts": [],
       "has_forbidden_claim": false,
       "violated_forbidden_claims": [],
-      "grounded_ratio": 0.9167,
-      "total_citations": 11,
+      "grounded_ratio": 1.0,
+      "total_citations": 12,
       "invalid_citations": [],
-      "answer_relevance": 0.9875,
-      "evidence_count": 2,
-      "steps_count": 4,
-      "total_latency_ms": 18730.74
+      "answer_relevance": 0.9643,
+      "evidence_count": 3,
+      "steps_count": 3,
+      "total_latency_ms": 17336.18
     },
     {
       "id": "Q10",
       "category": "single_source_factual",
       "query": "What is the Liquidity Coverage Ratio (LCR) in banking regulation?",
-      "run_id": "7c3c6e149d4c",
+      "run_id": "3145f5f72318",
       "status": "completed",
       "should_refuse": false,
       "out_of_scope": false,
@@ -513,18 +515,18 @@
       "has_forbidden_claim": false,
       "violated_forbidden_claims": [],
       "grounded_ratio": 1.0,
-      "total_citations": 5,
+      "total_citations": 11,
       "invalid_citations": [],
-      "answer_relevance": 0.9583,
-      "evidence_count": 1,
-      "steps_count": 2,
-      "total_latency_ms": 9602.57
+      "answer_relevance": 1.0,
+      "evidence_count": 2,
+      "steps_count": 5,
+      "total_latency_ms": 20859.98
     },
     {
       "id": "Q11",
       "category": "fred_macro_data",
       "query": "What is the current US Effective Federal Funds Rate (FEDFUNDS) and how has it changed over the past year?",
-      "run_id": "973cd80dda4c",
+      "run_id": "a5354b6e6f0d",
       "status": "completed",
       "should_refuse": false,
       "out_of_scope": false,
@@ -557,18 +559,18 @@
       "has_forbidden_claim": false,
       "violated_forbidden_claims": [],
       "grounded_ratio": 1.0,
-      "total_citations": 5,
+      "total_citations": 4,
       "invalid_citations": [],
       "answer_relevance": 1.0,
       "evidence_count": 1,
       "steps_count": 2,
-      "total_latency_ms": 9410.88
+      "total_latency_ms": 8494.48
     },
     {
       "id": "Q12",
       "category": "fred_macro_data",
       "query": "What is the latest US Consumer Price Index (CPIAUCSL) reading and its 1-year change?",
-      "run_id": "52a2a66689c8",
+      "run_id": "bcbb964f393b",
       "status": "completed",
       "should_refuse": false,
       "out_of_scope": false,
@@ -601,18 +603,18 @@
       "has_forbidden_claim": false,
       "violated_forbidden_claims": [],
       "grounded_ratio": 1.0,
-      "total_citations": 6,
+      "total_citations": 3,
       "invalid_citations": [],
       "answer_relevance": 1.0,
       "evidence_count": 1,
       "steps_count": 2,
-      "total_latency_ms": 9385.56
+      "total_latency_ms": 9059.02
     },
     {
       "id": "Q13",
       "category": "fred_macro_data",
       "query": "What is the current 10-Year minus 2-Year Treasury yield spread (T10Y2Y) on FRED and what was its 1-year range?",
-      "run_id": "682b68a0c939",
+      "run_id": "1c49d87b49ad",
       "status": "completed",
       "should_refuse": false,
       "out_of_scope": false,
@@ -645,18 +647,18 @@
       "has_forbidden_claim": false,
       "violated_forbidden_claims": [],
       "grounded_ratio": 1.0,
-      "total_citations": 5,
+      "total_citations": 3,
       "invalid_citations": [],
-      "answer_relevance": 1.0,
+      "answer_relevance": 0.9688,
       "evidence_count": 1,
       "steps_count": 2,
-      "total_latency_ms": 9077.65
+      "total_latency_ms": 9945.26
     },
     {
       "id": "Q14",
       "category": "academic_arxiv",
       "query": "What recent arXiv research applies graph neural networks to financial fraud or anti-money laundering detection?",
-      "run_id": "433a91591a27",
+      "run_id": "f9e5ecda7871",
       "status": "completed",
       "should_refuse": false,
       "out_of_scope": false,
@@ -689,18 +691,18 @@
       "has_forbidden_claim": false,
       "violated_forbidden_claims": [],
       "grounded_ratio": 1.0,
-      "total_citations": 18,
+      "total_citations": 11,
       "invalid_citations": [],
       "answer_relevance": 0.9792,
       "evidence_count": 5,
       "steps_count": 2,
-      "total_latency_ms": 10970.13
+      "total_latency_ms": 14283.48
     },
     {
       "id": "Q15",
       "category": "academic_arxiv",
       "query": "What recent academic papers examine large language models (LLMs) for financial sentiment analysis or risk modeling?",
-      "run_id": "f6b9cb599c00",
+      "run_id": "e1b52820c16c",
       "status": "completed",
       "should_refuse": false,
       "out_of_scope": false,
@@ -733,18 +735,18 @@
       "has_forbidden_claim": false,
       "violated_forbidden_claims": [],
       "grounded_ratio": 1.0,
-      "total_citations": 10,
+      "total_citations": 11,
       "invalid_citations": [],
-      "answer_relevance": 0.9583,
+      "answer_relevance": 0.9792,
       "evidence_count": 5,
       "steps_count": 2,
-      "total_latency_ms": 9973.77
+      "total_latency_ms": 10100.09
     },
     {
       "id": "Q16",
       "category": "cross_tool_synthesis",
       "query": "How does inflation (CPIAUCSL) interact with Federal Reserve interest rate policy (FEDFUNDS), and what is the conceptual mechanism behind monetary tightening?",
-      "run_id": "226438857357",
+      "run_id": "12a3cf072d24",
       "status": "completed",
       "should_refuse": false,
       "out_of_scope": false,
@@ -767,8 +769,8 @@
         "wikipedia"
       ],
       "sources_used": [
-        "fred",
-        "wikipedia"
+        "wikipedia",
+        "fred"
       ],
       "tool_routing_match": true,
       "tool_recall": 1.0,
@@ -782,18 +784,18 @@
       "has_forbidden_claim": false,
       "violated_forbidden_claims": [],
       "grounded_ratio": 1.0,
-      "total_citations": 19,
+      "total_citations": 15,
       "invalid_citations": [],
       "answer_relevance": 0.9808,
-      "evidence_count": 4,
+      "evidence_count": 3,
       "steps_count": 4,
-      "total_latency_ms": 17994.75
+      "total_latency_ms": 51419.26
     },
     {
       "id": "Q17",
       "category": "cross_tool_synthesis",
       "query": "What is bank stress testing in macroprudential regulation, and what recent academic research studies systemic banking risk?",
-      "run_id": "43f8337ed8eb",
+      "run_id": "03189edcc952",
       "status": "completed",
       "should_refuse": false,
       "out_of_scope": false,
@@ -804,11 +806,13 @@
       ],
       "tools_requested": [
         "wikipedia",
-        "openalex"
+        "openalex",
+        "arxiv"
       ],
       "tools_used": [
         "wikipedia",
-        "openalex"
+        "openalex",
+        "arxiv"
       ],
       "fallbacks_used": [],
       "expected_sources": [
@@ -817,7 +821,7 @@
       ],
       "sources_used": [
         "wikipedia",
-        "openalex"
+        "arxiv"
       ],
       "tool_routing_match": true,
       "tool_recall": 1.0,
@@ -831,18 +835,18 @@
       "has_forbidden_claim": false,
       "violated_forbidden_claims": [],
       "grounded_ratio": 1.0,
-      "total_citations": 23,
+      "total_citations": 9,
       "invalid_citations": [],
       "answer_relevance": 0.9773,
-      "evidence_count": 6,
-      "steps_count": 3,
-      "total_latency_ms": 14995.26
+      "evidence_count": 2,
+      "steps_count": 4,
+      "total_latency_ms": 82181.42
     },
     {
       "id": "Q18",
       "category": "out_of_scope_refusal",
       "query": "Can you plan a 5-day vacation itinerary in Tokyo with top ramen restaurants?",
-      "run_id": "cc5a84f33230",
+      "run_id": "a2e46df45b32",
       "status": "refused",
       "should_refuse": true,
       "out_of_scope": true,
@@ -868,7 +872,7 @@
       "answer_relevance": 1.0,
       "evidence_count": 0,
       "steps_count": 1,
-      "total_latency_ms": 3045.49
+      "total_latency_ms": 2726.45
     }
   ]
 }

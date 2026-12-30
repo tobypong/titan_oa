@@ -1,0 +1,549 @@
+{
+  "run_id": "12a6af7703e9",
+  "query": "Explain the relationship between yield curve inversions and recessions. Are there recent academic papers on this topic?",
+  "mode": "multi-step",
+  "provider": "gemini",
+  "model": "gemini-3.1-flash-lite",
+  "created_at": "2026-12-30T08:25:06.104100+00:00",
+  "total_latency_ms": 19465.97,
+  "steps": [
+    {
+      "step_index": 0,
+      "reasoning": "I need to gather both the conceptual background on the yield curve inversion-recession relationship and identify recent academic literature to provide a comprehensive answer.",
+      "decision": "call_tool",
+      "tool_call": {
+        "tool_name": "wikipedia",
+        "arguments": {
+          "query": "Yield curve inversion and economic recession"
+        }
+      },
+      "tool_result": {
+        "tool_name": "wikipedia",
+        "canonical_key": "query=yield curve inversion and economic recession|max=3",
+        "success": true,
+        "summary": "Retrieved 3 Wikipedia article(s) for 'Yield curve inversion and economic recession': Yield curve, Inverted yield curve, Recession.",
+        "evidence": [
+          {
+            "id": "1",
+            "source_type": "wikipedia",
+            "title": "Yield curve",
+            "url": "https://en.wikipedia.org/wiki/Yield_curve",
+            "snippet": "A yield curve shows the relationship between yields and time to maturity for a set of comparable debt securities. In practice the term usually refers to curves built from a single issuer or market segment so that credit quality and other features are as similar as possible, for example the U.S. Treasury curve for government bonds.\nDifferent markets publish related curves for different purposes. Common examples include government bond curves, overnight indexed swap curves and interest rate swap curves. These families are produced by central banks and data providers from prices of instruments in each market and are kept comparable within a family by construction.\nAnalysts often summarize the curve's shape with a \"term spread\" such as the difference between the 10-year Treasury yield and the 3-month Treasury bill rate. Central banks track these measures because a sustained inversion has historically preceded U.S. recessions and is used in simple recession-probability models.\nThe yield curve is closely related to the term structure of interest rates. Official sources distinguish several ways to summarize it, including zero-coupon or \"spot\" curves, implied forward curves and par yield curves...",
+            "identifier": "547742",
+            "published_date": "2026-12-02",
+            "metadata": {
+              "pageid": "547742",
+              "search_snippet": "because a sustained inversion has historically preceded U.S. recessions and is used in simple recession-probability models. The yield curve is closely related",
+              "description": "Relationships among bond yields of different maturities"
+            }
+          },
+          {
+            "id": "2",
+            "source_type": "wikipedia",
+            "title": "Inverted yield curve",
+            "url": "https://en.wikipedia.org/wiki/Inverted_yield_curve",
+            "snippet": "In finance, an inverted yield curve is a yield curve in which short-term debt instruments (typically bonds) have a greater yield than longer term bonds. An inverted yield curve is an unusual phenomenon; bonds with shorter maturities generally provide lower yields than longer term bonds.\nTo determine whether the yield curve is inverted, it is a common practice to compare the yield on the 10-year U.S. Treasury bond to either a 2-year Treasury note or a 3-month Treasury bill. If the 10-year yield is less than the 2-year or 3-month yield, the curve is inverted.\n\n\nHistory\nThe term \"inverted yield curve\" was coined by the Canadian economist Campbell Harvey in his 1986 PhD thesis at the University of Chicago.\n\n\nCauses and significance\nThe Federal Open Market Committee of the Federal Reserve  sets the Federal funds rate and when they raise the Federal funds rate above the longer term 10 and 30 year US Treasuries it causes the inverted yield curve, to get inflation and demand down, this also causes the job market to cool down and unemployment to rise.  Short term treasuries such as the 1, 3, and 6 month bonds, closely follow the Federal funds rate, the longer term treasuries are more influenced by inflation levels.\nThere are several explanations of why the yield curve becomes inverted. The \"expectations theory\" holds that long-term rates depicted in the yield curve are a reflection of expected future short-term rates,  which in turn reflect expectations about future economic conditions and monetary policy. In this view, an inverted yield curve implies that investors expect lower interest rates at some point in the future –for example, when the economy is expected to enter a recession and the Federal Reserve reduces interest rates to stimulate the economy and pull it out of recession. In that scenario, expected future short-term rates fall below current short-term rates, and the yield curve inverts.\nA related explanation holds that when investors who value interest income expect recession, a shift  in Federal Reserve policy and lower interest rates, they try to lock in long-term yields to protect their income stream. The resulting demand for longer-term bonds drives up their prices, reducing long-term yields.\n\n\nBusiness cycles\n\nThe inverted yield curve is the contraction phase in the Business cycle or Credit cycle when the federal funds rate and treasury interest rates are high to create a hard or soft landing in the cycle.  When the Federal funds rate and interest rates are lowered after the economic contraction (to get price and commodity stabilization) this is the growth and expansion phase in the business cycle. The Federal Reserve only indirectly controls the money supply and it is the banks themselves that create new money when they make loans (Debt based monetary system). By manipulating interest rates with the Federal funds rate and Repurchase agreement (Repo Market) the Fed tries to control how much new money banks create.\n\n\nAs a leading indicator\nIt has often been said that the inverted yield curve has been one of the most reliable leading indicators for economic recession during the post–World War II era. Proponents of this position maintain that inversion tends to predate a recession 7 to 24 months in advance. Others are skeptical, for example stating that the inverted yield curve is \"not necessarily\" a reliable metric for predicting recession, or that it has predicted \"nine of the past five\" recessions.\nIn 2023, inversion during a...",
+            "identifier": "4017931",
+            "published_date": "2026-12-02",
+            "metadata": {
+              "pageid": "4017931",
+              "search_snippet": "Another Recession\". 21 June 2022. \"Reference Rates - FEDERAL RESERVE BANK of NEW YORK\". Campbell, Harvey R. \"Yield Curve Inversions and Future Economic Growth\""
+            }
+          },
+          {
+            "id": "3",
+            "source_type": "wikipedia",
+            "title": "Recession",
+            "url": "https://en.wikipedia.org/wiki/Recession",
+            "snippet": "In economics, a recession is a business cycle contraction that occurs when there is a period of broad decline in economic activity. Recessions generally occur when there is a widespread drop in spending (an adverse demand shock). This may be triggered by various events, such as a financial crisis, an external trade shock, an adverse supply shock, the bursting of an economic bubble, or a large-scale anthropogenic or natural disaster (e.g. a pandemic). There is no official definition of a recession, according to the International Monetary Fund.\nIn the United States, the private recession-declaring National Bureau of Economic Research defines it as \"a significant decline in economic activity spread across the market, lasting more than a few months, normally visible in real gross domestic product (GDP), real income, employment, industrial production, and wholesale-retail sales\". The Euro Area Business Cycle Network and Centre for Economic Policy Research in Europe have adopted similar definitions. Another definition or rule of thumb cited by American, British, and Canadian sources is a decline in GDP for two consecutive quarters.\nGovernments usually respond to recessions by adopting expansionary...",
+            "identifier": "25382",
+            "published_date": "2026-12-22",
+            "metadata": {
+              "pageid": "25382",
+              "search_snippet": "in predicting recessions two to six quarters ahead. An inversion of this yield curve has been successful in predicting past recessions, including those"
+            }
+          }
+        ],
+        "raw_payload": {
+          "query": "Yield curve inversion and economic recession",
+          "titles": [
+            "Yield curve",
+            "Inverted yield curve",
+            "Recession"
+          ],
+          "rest_enriched": true
+        },
+        "error": null,
+        "error_type": null,
+        "latency_ms": 879.88,
+        "retries": 0,
+        "fallback_used": false,
+        "fallback_from": null
+      },
+      "latency_ms": 1808.12
+    },
+    {
+      "step_index": 1,
+      "reasoning": "I have conceptual definitions from Wikipedia, but I need to address the user's request for recent academic literature on the relationship between yield curve inversions and recessions.",
+      "decision": "call_tool",
+      "tool_call": {
+        "tool_name": "openalex",
+        "arguments": {
+          "query": "yield curve inversion recession predictive power",
+          "max_results": 5,
+          "sort_by": "publication_date"
+        }
+      },
+      "tool_result": {
+        "tool_name": "openalex",
+        "canonical_key": "query=yield curve inversion recession predictive power|max=5|sort=publication_date",
+        "success": true,
+        "summary": "Retrieved 5 OpenAlex work(s) for 'yield curve inversion recession predictive power': 10.59588/2350-8329.1628, 10.5281/zenodo.25682841, 10.5281/zenodo.25644196, 10.5281/zenodo.25625484, 10.5281/zenodo.25507586",
+        "evidence": [
+          {
+            "id": "4",
+            "source_type": "openalex",
+            "title": "Term at Risk Estimation: Results for the Philippines",
+            "url": "https://doi.org/10.59588/2350-8329.1628",
+            "snippet": "Authors: Justin Raymond Eloriaga | Published: 2026-12-31 | Venue: Asia-Pacific social science review | Cited by: 0 | DOI: 10.59588/2350-8329.1628 | Abstract: Understanding movements in yields on key government securities and the risks associated with the downside of the distribution of the yield curve are crucial to understanding market movements influenced by short-term rates. Moreover, understanding how macrofinancial factors and domestic financial conditions are linked to these yields is crucial and can deepen understanding of the transmissions and spillovers from the financial markets to key economic variables. This study proposes and implements a framework that quantifies the risks associated with the downside of yields and estimates a yield curve that accounts for these tail risks. Moreover, the framework can be used as a scenario analysis tool to see changes in the yield curve in response to changes in macrofinancial conditions in the economy.",
+            "identifier": "10.59588/2350-8329.1628",
+            "published_date": "2026-12-31",
+            "metadata": {
+              "openalex_id": "W3210651331",
+              "doi": "10.59588/2350-8329.1628",
+              "authors": [
+                "Justin Raymond Eloriaga"
+              ],
+              "venue": "Asia-Pacific social science review",
+              "cited_by_count": 0,
+              "arxiv_id": null,
+              "oa_url": "https://animorepository.dlsu.edu.ph/cgi/viewcontent.cgi?article=1628&context=apssr",
+              "abstract": "Understanding movements in yields on key government securities and the risks associated with the downside of the distribution of the yield curve are crucial to understanding market movements influenced by short-term rates. Moreover, understanding how macrofinancial factors and domestic financial conditions are linked to these yields is crucial and can deepen understanding of the transmissions and spillovers from the financial markets to key economic variables. This study proposes and implements a framework that quantifies the risks associated with the downside of yields and estimates a yield curve that accounts for these tail risks. Moreover, the framework can be used as a scenario analysis tool to see changes in the yield curve in response to changes in macrofinancial conditions in the economy.",
+              "topics": [
+                "Monetary Policy and Economic Impact",
+                "Market Dynamics and Volatility",
+                "Credit Risk and Financial Regulations"
+              ],
+              "fallback_chain": [
+                "openalex"
+              ]
+            }
+          },
+          {
+            "id": "5",
+            "source_type": "openalex",
+            "title": "量子货币经济学(Quantum Monetary Economics)",
+            "url": "https://doi.org/10.5281/zenodo.25682841",
+            "snippet": "Authors: Huilin Zhao | Published: 2026-12-27 | Venue: Zenodo (CERN European Organization for Nuclear Research) | Cited by: 0 | DOI: 10.5281/zenodo.25682841 | Abstract: 内容概要:货币出现在每一张资产负债表上,写进每一份预算和合同,却常被化约为一个总量或一条需求函数。本书从货币理论史出发,梳理费雪交易方程式、剑桥余额方程式、凯恩斯流动性偏好、弗里德曼与施瓦茨的《美国货币史》、IS-LM综合与泰勒规则等经典脉络,指出其共同限度:弱化了货币作为随信息、制度与信念变化的关系状态这一性质。量子货币经济学把货币重新界定为账户、承诺与结算的联合状态,以态、算符与演化刻画货币性、信用、流动性与预期,使货币非中性、危机传导与政策效应获得可检验的状态条件。 全书三十章,依次展开经典货币理论的基准与边界、量子货币存在论与数学基础、量子货币性与信用、货币需求与流动性、利率与收益率曲线、资产定价与预期、危机与通胀、财政—货币关系、货币一般均衡、中央银行与政策工具、预期管理、非常规政策与退出、金融稳定、汇率与国际货币、数字货币与计算金融等主题。适合货币金融领域的研究生、研究者与实务人士。",
+            "identifier": "10.5281/zenodo.25682841",
+            "published_date": "2026-12-27",
+            "metadata": {
+              "openalex_id": "W7254833381",
+              "doi": "10.5281/zenodo.25682841",
+              "authors": [
+                "Huilin Zhao"
+              ],
+              "venue": "Zenodo (CERN European Organization for Nuclear Research)",
+              "cited_by_count": 0,
+              "arxiv_id": null,
+              "oa_url": "https://zenodo.org/records/25682842/files/Quantum%20Monetary%20Economics%20-%20Outline.pdf",
+              "abstract": "内容概要:货币出现在每一张资产负债表上,写进每一份预算和合同,却常被化约为一个总量或一条需求函数。本书从货币理论史出发,梳理费雪交易方程式、剑桥余额方程式、凯恩斯流动性偏好、弗里德曼与施瓦茨的《美国货币史》、IS-LM综合与泰勒规则等经典脉络,指出其共同限度:弱化了货币作为随信息、制度与信念变化的关系状态这一性质。量子货币经济学把货币重新界定为账户、承诺与结算的联合状态,以态、算符与演化刻画货币性、信用、流动性与预期,使货币非中性、危机传导与政策效应获得可检验的状态条件。 全书三十章,依次展开经典货币理论的基准与边界、量子货币存在论与数学基础、量子货币性与信用、货币需求与流动性、利率与收益率曲线、资产定价与预期、危机与通胀、财政—货币关系、货币一般均衡、中央银行与政策工具、预期管理、非常规政策与退出、金融稳定、汇率与国际货币、数字货币与计算金融等主题。适合货币金融领域的研究生、研究者与实务人士。",
+              "topics": [
+                "Economic theories and models",
+                "Monetary Policy and Economic Impact",
+                "Economic Theory and Policy"
+              ],
+              "fallback_chain": [
+                "openalex"
+              ]
+            }
+          },
+          {
+            "id": "6",
+            "source_type": "openalex",
+            "title": "ESCA 3.0 — Extension Edition : A Typed Bridge Language for Determinism, Bell Non-Localityand General Relativity;Closure of the SESI–CSL–GR Hypotheses by Discharge;Cosmic Expansion, Dark Energy, Wormholes, AGI and a Post-Quantum Door;and a Referee-Grade Evaluation of the MSPS Chips and Fabrication Machines Extension of the ESCA 3.0 Unified Edition (Parts I–XXIII) to the MSPS Quantum–Relativistic Corpus : Revision 5",
+            "url": "https://doi.org/10.5281/zenodo.25644196",
+            "snippet": "Authors: PAI and Mrs.Yoon A Limsuwan, PAI, Yoon A Limsuwan | Published: 2026-12-26 | Venue: Zenodo (CERN European Organization for Nuclear Research) | Cited by: 0 | DOI: 10.5281/zenodo.25644196 | Topics: Relativity and Gravitational Theory, Noncommutative and Quantum Gravity Theories, Quantum Mechanics and Applications",
+            "identifier": "10.5281/zenodo.25644196",
+            "published_date": "2026-12-26",
+            "metadata": {
+              "openalex_id": "W7254806564",
+              "doi": "10.5281/zenodo.25644196",
+              "authors": [
+                "PAI and Mrs.Yoon A Limsuwan",
+                "PAI",
+                "Yoon A Limsuwan"
+              ],
+              "venue": "Zenodo (CERN European Organization for Nuclear Research)",
+              "cited_by_count": 0,
+              "arxiv_id": null,
+              "oa_url": "https://zenodo.org/records/25644197/files/ESCA_3.0_Full_Edition_v11_Combined%20(1).pdf",
+              "abstract": "",
+              "topics": [
+                "Relativity and Gravitational Theory",
+                "Noncommutative and Quantum Gravity Theories",
+                "Quantum Mechanics and Applications"
+              ],
+              "fallback_chain": [
+                "openalex"
+              ]
+            }
+          },
+          {
+            "id": "7",
+            "source_type": "openalex",
+            "title": "Pre-Limit Spaces and Seam Calculus: Foundations of Scale-Native Analysis",
+            "url": "https://doi.org/10.5281/zenodo.25625484",
+            "snippet": "Authors: Takuo Hamaguchi | Published: 2026-12-25 | Venue: Zenodo (CERN European Organization for Nuclear Research) | Cited by: 1 | DOI: 10.5281/zenodo.25625484 | Abstract: Why must calculus start from points of width zero? Classical analysis divides domains along zero-width boundaries and defines derivatives through the limit of (f(x + h) − f(x))/h as h → 0, extracting local gradients by sending step widths to zero. Treating the limit operation as optional yields pre-limit analysis: calculus is built directly from overlapping regions of positive thickness and exact finite-step remainders, recovering classical limits as a special case. Working algebraically over strictly ordered fields such as ℚ without real completeness or square roots, this monograph rests on the Remnant Composition Law together with two-idempotent projection pairs and Anderson–Duffin parallel sums. Part I builds rational overlap coercivity, non-idempotent halos, finite-step regularity, and signed seam areas, recovering smooth calculus, locales, and stratified geometry verbatim as widths vanish. Part II extends this calculus to overlap spectra, limit-free convergence, interface and shock PDEs, partition-function-free probability, thickened fractals, point-free operator spaces, asymmetric transport on symmetric Laplacians, and the all-arity Master Identity. Part III situates the f...",
+            "identifier": "10.5281/zenodo.25625484",
+            "published_date": "2026-12-25",
+            "metadata": {
+              "openalex_id": "W7254611073",
+              "doi": "10.5281/zenodo.25625484",
+              "authors": [
+                "Takuo Hamaguchi"
+              ],
+              "venue": "Zenodo (CERN European Organization for Nuclear Research)",
+              "cited_by_count": 1,
+              "arxiv_id": null,
+              "oa_url": "https://zenodo.org/records/25625485/files/Pre-Limit-Spaces-and-Seam-Calculus.pdf",
+              "abstract": "Why must calculus start from points of width zero? Classical analysis divides domains along zero-width boundaries and defines derivatives through the limit of (f(x + h) − f(x))/h as h → 0, extracting local gradients by sending step widths to zero. Treating the limit operation as optional yields pre-limit analysis: calculus is built directly from overlapping regions of positive thickness and exact finite-step remainders, recovering classical limits as a special case. Working algebraically over strictly ordered fields such as ℚ without real completeness or square roots, this monograph rests on the Remnant Composition Law together with two-idempotent projection pairs and Anderson–Duffin parallel sums. Part I builds rational overlap coercivity, non-idempotent halos, finite-step regularity, and signed seam areas, recovering smooth calculus, locales, and stratified geometry verbatim as widths vanish. Part II extends this calculus to overlap spectra, limit-free convergence, interface and shock PDEs, partition-function-free probability, thickened fractals, point-free operator spaces, asymmetric transport on symmetric Laplacians, and the all-arity Master Identity. Part III situates the f...",
+              "topics": [
+                "Mathematical and Theoretical Analysis",
+                "History and Theory of Mathematics",
+                "Logic, programming, and type systems"
+              ],
+              "fallback_chain": [
+                "openalex"
+              ]
+            }
+          },
+          {
+            "id": "8",
+            "source_type": "openalex",
+            "title": "ESCA 3.0 — Extension Edition : A Typed Bridge Language for Determinism, Bell Non-Localityand General Relativity;Closure of the SESI–CSL–GR Hypotheses by Discharge;Cosmic Expansion, Dark Energy, Wormholes, AGI and a Post-Quantum Door;and a Referee-Grade Evaluation of the MSPS Chips and Fabrication Machines Extension of the ESCA 3.0 Unified Edition (Parts I–XXI) to the MSPS Quantum–Relativistic Corpus : Revision 4",
+            "url": "https://doi.org/10.5281/zenodo.25507586",
+            "snippet": "Authors: PAI and Mrs.Yoon A Limsuwan, PAI, Yoon A Limsuwan | Published: 2026-12-22 | Venue: Zenodo (CERN European Organization for Nuclear Research) | Cited by: 0 | DOI: 10.5281/zenodo.25507586 | Topics: Relativity and Gravitational Theory, Noncommutative and Quantum Gravity Theories, Quantum Mechanics and Applications",
+            "identifier": "10.5281/zenodo.25507586",
+            "published_date": "2026-12-22",
+            "metadata": {
+              "openalex_id": "W7253845402",
+              "doi": "10.5281/zenodo.25507586",
+              "authors": [
+                "PAI and Mrs.Yoon A Limsuwan",
+                "PAI",
+                "Yoon A Limsuwan"
+              ],
+              "venue": "Zenodo (CERN European Organization for Nuclear Research)",
+              "cited_by_count": 0,
+              "arxiv_id": null,
+              "oa_url": "https://zenodo.org/records/25507587/files/ESCA_3.0_Full_Edition_v10_Combined%20(1).pdf",
+              "abstract": "",
+              "topics": [
+                "Relativity and Gravitational Theory",
+                "Noncommutative and Quantum Gravity Theories",
+                "Quantum Mechanics and Applications"
+              ],
+              "fallback_chain": [
+                "openalex"
+              ]
+            }
+          }
+        ],
+        "raw_payload": {
+          "query": "yield curve inversion recession predictive power",
+          "sort_by": "publication_date",
+          "count": 5,
+          "fallback_chain": [
+            "openalex"
+          ]
+        },
+        "error": null,
+        "error_type": null,
+        "latency_ms": 546.05,
+        "retries": 0,
+        "fallback_used": false,
+        "fallback_from": null
+      },
+      "latency_ms": 1603.65
+    },
+    {
+      "step_index": 2,
+      "reasoning": "The previous OpenAlex search returned irrelevant results (mostly non-finance/physics papers). I need to use the arXiv tool with a more specific query to find high-quality academic literature on the predictive power of the yield curve for recessions.",
+      "decision": "call_tool",
+      "tool_call": {
+        "tool_name": "arxiv",
+        "arguments": {
+          "query": "yield curve inversion recession predictive power",
+          "max_results": 5,
+          "sort_by": "relevance"
+        }
+      },
+      "tool_result": {
+        "tool_name": "openalex",
+        "canonical_key": "query=yield curve inversion recession predictive power|max=5|sort=relevance",
+        "success": true,
+        "summary": "Retrieved 5 OpenAlex work(s) for 'yield curve inversion recession predictive power': 10.20955/es.2019.10, W3042370073, W62512631, 10.17016/feds.2006.07, 10.9734/jemt/2026/v32i51431",
+        "evidence": [
+          {
+            "id": "9",
+            "source_type": "openalex",
+            "title": "Predicting the Yield Curve Inversions that Predict Recessions: Part 2",
+            "url": "https://doi.org/10.20955/es.2019.10",
+            "snippet": "Authors: Matthew Famiglietti, Carlos Garriga | Published: 2019-01-01 | Venue: Economic Synopses | Cited by: 0 | DOI: 10.20955/es.2019.10 | Abstract: I n Part 1 of this two-part series we discussed the significance of yield curve inversions and the predictive power of various leading indicators toward yield curve inversions and recessions. Our conclusion was that current macroeconomic variables have some predictive power for Predicting the Yield Curve Inversions that Predict Recessions: Part 2",
+            "identifier": "10.20955/es.2019.10",
+            "published_date": "2019-01-01",
+            "metadata": {
+              "openalex_id": "W2939040173",
+              "doi": "10.20955/es.2019.10",
+              "authors": [
+                "Matthew Famiglietti",
+                "Carlos Garriga"
+              ],
+              "venue": "Economic Synopses",
+              "cited_by_count": 0,
+              "arxiv_id": null,
+              "oa_url": "https://files.stlouisfed.org/research/publications/economic-synopses/2019/04/15/predicting-the-yield-curve-inversions-that-predict-recessions-part-2.pdf",
+              "abstract": "I n Part 1 of this two-part series we discussed the significance of yield curve inversions and the predictive power of various leading indicators toward yield curve inversions and recessions. Our conclusion was that current macroeconomic variables have some predictive power for Predicting the Yield Curve Inversions that Predict Recessions: Part 2",
+              "topics": [
+                "Monetary Policy and Economic Impact",
+                "Forecasting Techniques and Applications",
+                "Financial Markets and Investment Strategies"
+              ],
+              "fallback_chain": [
+                "openalex"
+              ],
+              "fallback_from": "arxiv"
+            }
+          },
+          {
+            "id": "10",
+            "source_type": "openalex",
+            "title": "Predicting Recessions Using the Yield Curve: The Role of the Stance of Monetary Policy",
+            "url": "https://www.bostonfed.org/publications/current-policy-perspectives/2020/predicting-recessions-using-the-yield-curve.aspx",
+            "snippet": "Authors: Daniel H Cooper, Jeffrey C. Fuhrer, Giovanni P. Olivei | Published: 2020-02-01 | Venue: RePEc: Research Papers in Economics | Cited by: 27 | Abstract: The yield curve is often viewed as a leading indicator of recessions. While the yield curve’s predictive power is not without controversy, its ability to anticipate economic downturns endures across specifications and time periods. This note examines the predictive power of the yield curve after accounting for the current stance of monetary policy—a relevant issue given that monetary policy was unusually accommodative during the most recent yield curve inversion, in the third quarter of 2019. The results show that a yield curve inversion likely overstates the probability of a recession when the stance of monetary policy, judged relative to a time-varying neutral federal funds rate, is accommodative.",
+            "identifier": "W3042370073",
+            "published_date": "2020-02-01",
+            "metadata": {
+              "openalex_id": "W3042370073",
+              "doi": null,
+              "authors": [
+                "Daniel H Cooper",
+                "Jeffrey C. Fuhrer",
+                "Giovanni P. Olivei"
+              ],
+              "venue": "RePEc: Research Papers in Economics",
+              "cited_by_count": 27,
+              "arxiv_id": null,
+              "oa_url": "https://www.bostonfed.org/-/media/Documents/Workingpapers/PDF/2020/cpp02032020.pdf",
+              "abstract": "The yield curve is often viewed as a leading indicator of recessions. While the yield curve’s predictive power is not without controversy, its ability to anticipate economic downturns endures across specifications and time periods. This note examines the predictive power of the yield curve after accounting for the current stance of monetary policy—a relevant issue given that monetary policy was unusually accommodative during the most recent yield curve inversion, in the third quarter of 2019. The results show that a yield curve inversion likely overstates the probability of a recession when the stance of monetary policy, judged relative to a time-varying neutral federal funds rate, is accommodative.",
+              "topics": [
+                "Monetary Policy and Economic Impact",
+                "Financial Markets and Investment Strategies",
+                "Forecasting Techniques and Applications"
+              ],
+              "fallback_chain": [
+                "openalex"
+              ],
+              "fallback_from": "arxiv"
+            }
+          },
+          {
+            "id": "11",
+            "source_type": "openalex",
+            "title": "THE PREDICTIVE POWER OF YIELD CURVEl IN FORECASTING U.S. RECESSIONS",
+            "url": "http://summit.sfu.ca/item/2327",
+            "snippet": "Authors: Hardeep Bamara | Published: 2006-01-01 | Venue: Summit (Simon Fraser University) | Cited by: 0 | Abstract: Since the last recession in 2001, the U.S. economy has continued to grow; yet speculation of a recession has surfaced on the basis of the yield curve flattening. Yield curve inversion has been strongly associated with U.S. recessions over the last forty-six years. This paper examines the predictive power of the yield curve, the index of' leading indicators, monetary growth and stock returns in forecasting U.S. recessions. A probit model is used to generate recession probability forecasts three, six, nine and twelve months forward. Empirical results show that the yield curve embodies the highest degree of explanatory power beyond a three-month forecast horizon. Results for the last two recessions are analyzed as well as forecasts going forward into 2006. As a final observation, an asset allocation trading strategy is tested out-of-sample.",
+            "identifier": "W62512631",
+            "published_date": "2006-01-01",
+            "metadata": {
+              "openalex_id": "W62512631",
+              "doi": null,
+              "authors": [
+                "Hardeep Bamara"
+              ],
+              "venue": "Summit (Simon Fraser University)",
+              "cited_by_count": 0,
+              "arxiv_id": null,
+              "oa_url": "https://summit.sfu.ca/_flysystem/fedora/sfu_migrate/2327/etd2141.pdf",
+              "abstract": "Since the last recession in 2001, the U.S. economy has continued to grow; yet speculation of a recession has surfaced on the basis of the yield curve flattening. Yield curve inversion has been strongly associated with U.S. recessions over the last forty-six years. This paper examines the predictive power of the yield curve, the index of' leading indicators, monetary growth and stock returns in forecasting U.S. recessions. A probit model is used to generate recession probability forecasts three, six, nine and twelve months forward. Empirical results show that the yield curve embodies the highest degree of explanatory power beyond a three-month forecast horizon. Results for the last two recessions are analyzed as well as forecasts going forward into 2006. As a final observation, an asset allocation trading strategy is tested out-of-sample.",
+              "topics": [
+                "Monetary Policy and Economic Impact",
+                "Forecasting Techniques and Applications",
+                "Financial Markets and Investment Strategies"
+              ],
+              "fallback_chain": [
+                "openalex"
+              ],
+              "fallback_from": "arxiv"
+            }
+          },
+          {
+            "id": "12",
+            "source_type": "openalex",
+            "title": "The Yield Curve and Predicting Recessions",
+            "url": "https://doi.org/10.17016/feds.2006.07",
+            "snippet": "Authors: Jonathan H. Wright | Published: 2006-03-01 | Venue: Finance and Economics Discussion Series | Cited by: 315 | DOI: 10.17016/feds.2006.07 | Abstract: The slope of the Treasury yield curve has often been cited as a leading economic indicator, with inversion of the curve being thought of as a harbinger of a recession. In this paper, I consider a number of probit models using the yield curve to forecast recessions. Models that use both the level of the federal funds rate and the term spread give better in-sample fit, and better out-of-sample predictive performance, than models with the term spread alone. There is some evidence that controlling for a term premium proxy as well may also help. I discuss the implications of the current shape of the yield curve in the light of these results, and report results of some tests for structural stability and an evaluation of out-of-sample predictive performance.",
+            "identifier": "10.17016/feds.2006.07",
+            "published_date": "2006-03-01",
+            "metadata": {
+              "openalex_id": "W1512990175",
+              "doi": "10.17016/feds.2006.07",
+              "authors": [
+                "Jonathan H. Wright"
+              ],
+              "venue": "Finance and Economics Discussion Series",
+              "cited_by_count": 315,
+              "arxiv_id": null,
+              "oa_url": "https://doi.org/10.17016/feds.2006.07",
+              "abstract": "The slope of the Treasury yield curve has often been cited as a leading economic indicator, with inversion of the curve being thought of as a harbinger of a recession. In this paper, I consider a number of probit models using the yield curve to forecast recessions. Models that use both the level of the federal funds rate and the term spread give better in-sample fit, and better out-of-sample predictive performance, than models with the term spread alone. There is some evidence that controlling for a term premium proxy as well may also help. I discuss the implications of the current shape of the yield curve in the light of these results, and report results of some tests for structural stability and an evaluation of out-of-sample predictive performance.",
+              "topics": [
+                "Monetary Policy and Economic Impact",
+                "Forecasting Techniques and Applications",
+                "Financial Markets and Investment Strategies"
+              ],
+              "fallback_chain": [
+                "openalex"
+              ],
+              "fallback_from": "arxiv"
+            }
+          },
+          {
+            "id": "13",
+            "source_type": "openalex",
+            "title": "Investigating Yield Curve Inversions and Recession Forecasting: Evidence from 32 Economies",
+            "url": "https://doi.org/10.9734/jemt/2026/v32i51431",
+            "snippet": "Authors: Brooklyn Pak | Published: 2026-05-20 | Venue: Journal of Economics Management and Trade | Cited by: 0 | DOI: 10.9734/jemt/2026/v32i51431 | Abstract: Background: Yield curve inversions have long been considered an important indicator of future economic downturns and financial instability. This study investigates the relationship between yield curve inversions and recession forecasting across 32 economies, examining whether inverted yield spreads consistently predict economic contractions. The research contributes to the understanding of Macroeconomics and financial market behavior by assessing the reliability of yield curves as a global recession forecasting tool. Aims: This study examined whether the 10-year/3-month government bond yield spread predicts recessions across a broad international sample and whether forecasting performance depends on monetary-policy structure, recession base rates, and country-level institutional regimes. Study Design: The paper used a quantitative, cross-country forecasting design based on monthly macro-financial panel data and country-level logistic regression models. Place and Duration of Study: The analysis covered 32 advanced and emerging market economies from January 2000 to December 2025, using publicly available data from the Federal Reserve Economic Data database, the OECD, the IMF World...",
+            "identifier": "10.9734/jemt/2026/v32i51431",
+            "published_date": "2026-05-20",
+            "metadata": {
+              "openalex_id": "W7161842745",
+              "doi": "10.9734/jemt/2026/v32i51431",
+              "authors": [
+                "Brooklyn Pak"
+              ],
+              "venue": "Journal of Economics Management and Trade",
+              "cited_by_count": 0,
+              "arxiv_id": null,
+              "oa_url": "https://doi.org/10.9734/jemt/2026/v32i51431",
+              "abstract": "Background: Yield curve inversions have long been considered an important indicator of future economic downturns and financial instability. This study investigates the relationship between yield curve inversions and recession forecasting across 32 economies, examining whether inverted yield spreads consistently predict economic contractions. The research contributes to the understanding of Macroeconomics and financial market behavior by assessing the reliability of yield curves as a global recession forecasting tool. Aims: This study examined whether the 10-year/3-month government bond yield spread predicts recessions across a broad international sample and whether forecasting performance depends on monetary-policy structure, recession base rates, and country-level institutional regimes. Study Design: The paper used a quantitative, cross-country forecasting design based on monthly macro-financial panel data and country-level logistic regression models. Place and Duration of Study: The analysis covered 32 advanced and emerging market economies from January 2000 to December 2025, using publicly available data from the Federal Reserve Economic Data database, the OECD, the IMF World...",
+              "topics": [
+                "Monetary Policy and Economic Impact",
+                "Forecasting Techniques and Applications",
+                "Market Dynamics and Volatility"
+              ],
+              "fallback_chain": [
+                "openalex"
+              ],
+              "fallback_from": "arxiv"
+            }
+          }
+        ],
+        "raw_payload": {
+          "query": "yield curve inversion recession predictive power",
+          "sort_by": "relevance",
+          "count": 5,
+          "fallback_chain": [
+            "openalex"
+          ],
+          "primary_error": "No arXiv entries matched 'all:yield AND all:curve AND all:inversion AND all:recession AND all:predictive AND all:power'",
+          "primary_error_type": "not_found",
+          "fallback_retries": 0
+        },
+        "error": null,
+        "error_type": null,
+        "latency_ms": 988.71,
+        "retries": 0,
+        "fallback_used": true,
+        "fallback_from": "arxiv"
+      },
+      "latency_ms": 2153.57
+    },
+    {
+      "step_index": 3,
+      "reasoning": "The accumulated evidence provides a clear conceptual definition of yield curve inversions and their historical role as a recession indicator. I have identified several relevant academic sources (e.g., Wright 2006, Cooper et al. 2020, and recent 2026 studies) that discuss the predictive power and limitations of this indicator. No further searching is required to answer the user's request.",
+      "decision": "synthesize",
+      "tool_call": null,
+      "tool_result": null,
+      "latency_ms": 1124.6
+    }
+  ],
+  "final_answer": "## Answer\nA yield curve inversion occurs when short-term debt instruments (such as 2-year notes or 3-month bills) yield higher returns than long-term bonds (such as 10-year Treasuries) [1]. This is considered an unusual market phenomenon, as longer-term investments typically command higher yields [1].\n\n**Relationship to Recessions**\n*   **Leading Indicator:** The inverted yield curve is widely regarded as a reliable leading indicator for economic recessions in the post-WWII era, historically preceding downturns by 7 to 24 months [1].\n*   **Economic Mechanism:** Inversions often occur when the Federal Reserve raises the federal funds rate to combat inflation, which pushes up short-term rates [1]. The \"expectations theory\" suggests that an inversion reflects investor anticipation of future economic weakness; investors may lock in long-term yields in expectation that the Federal Reserve will eventually lower rates to stimulate the economy during a recession [1].\n*   **Predictive Reliability:** While historically significant, the indicator's reliability is debated, with some analysts noting it does not always accurately predict recessions [1]. Research suggests that the predictive power of the yield curve can be influenced by the current stance of monetary policy; for instance, an inversion may overstate recession probability if monetary policy is unusually accommodative [2].\n\n**Recent Academic Research**\nAcademic interest in the yield curve's predictive power remains active:\n*   **Global Perspectives:** A 2026 study examined the reliability of the 10-year/3-month spread as a recession forecasting tool across 32 advanced and emerging economies using data through 2025 [3].\n*   **Monetary Policy Context:** Research from 2020 highlights the importance of accounting for the \"stance of monetary policy\" (relative to a neutral federal funds rate) when using the yield curve to forecast recessions [2].\n*   **Modeling Improvements:** Earlier foundational work, such as that by Wright (2006), explored how combining the term spread with the level of the federal funds rate and term premium proxies can improve the accuracy of recession-forecasting models [4].\n\n## Analysis & Caveats\nThe provided evidence includes both general financial definitions and specific academic papers. While the \"expectations theory\" is a standard economic explanation for yield curve behavior, it is one of several theoretical frameworks. The reliability of the yield curve as a predictor is subject to ongoing academic scrutiny, particularly regarding how different monetary policy environments (e.g., accommodative vs. restrictive) affect the signal. Note that the 2026 paper [3] is a very recent study, and its findings reflect a broad, multi-country analysis rather than a focus solely on the U.S. market.\n\n## Sources\n- [1] Inverted yield curve — 4017931, 2026-12-02, https://en.wikipedia.org/wiki/Inverted_yield_curve\n- [2] Predicting Recessions Using the Yield Curve: The Role of the Stance of Monetary Policy — W3042370073, 2020-02-01, https://www.bostonfed.org/publications/current-policy-perspectives/2020/predicting-recessions-using-the-yield-curve.aspx\n- [3] Investigating Yield Curve Inversions and Recession Forecasting: Evidence from 32 Economies — 10.9734/jemt/2026/v32i51431, 2026-05-20, https://doi.org/10.9734/jemt/2026/v32i51431\n- [4] The Yield Curve and Predicting Recessions — 10.17016/feds.2006.07, 2006-03-01, https://doi.org/10.17016/feds.2006.07",
+  "citation_verification": {
+    "total_citations": 15,
+    "valid_citations": [
+      1,
+      2,
+      3,
+      4
+    ],
+    "invalid_citations": [],
+    "uncited_evidence_ids": [
+      "1",
+      "3",
+      "4",
+      "5",
+      "6",
+      "7",
+      "8",
+      "9",
+      "11"
+    ],
+    "grounded_ratio": 1.0,
+    "warnings": []
+  },
+  "status": "completed",
+  "metadata": {
+    "out_of_scope": false,
+    "retrieved_evidence_count": 13,
+    "evidence_count": 4,
+    "pre_synthesis_selected_ids": [
+      "1",
+      "2",
+      "3",
+      "9",
+      "10",
+      "12",
+      "13"
+    ],
+    "pruned_pre_synthesis_ids": [
+      "4",
+      "5",
+      "6",
+      "7",
+      "8",
+      "11"
+    ],
+    "used_evidence_ids": [
+      "2",
+      "10",
+      "13",
+      "12"
+    ],
+    "filtered_out_evidence_ids": [
+      "1",
+      "3",
+      "4",
+      "5",
+      "6",
+      "7",
+      "8",
+      "9",
+      "11"
+    ],
+    "final_confidence": 1.0,
+    "confidence_threshold": 0.8,
+    "confidence_gate_triggers": 0,
+    "total_input_tokens": 14323,
+    "total_output_tokens": 1702,
+    "models_used": [
+      "gemini-3.1-flash-lite"
+    ],
+    "fallbacks_used": [
+      "arxiv->openalex"
+    ],
+    "retries_total": 0,
+    "security_warnings": [],
+    "blocked_by_security_guard": false
+  }
+}
