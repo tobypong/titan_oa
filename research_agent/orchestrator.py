@@ -25,7 +25,7 @@ from research_agent.tools.reliability import ReliableToolExecutor
 from research_agent.tracing import TraceStore
 
 _CITATION_GROUP_RE = re.compile(r"\[(\d{1,2}(?:\s*,\s*\d{1,2})*)\](?!\()")
-_URL_RE = re.compile(r"https?://[^\s\)\]>\"']+")
+_URL_RE = re.compile(r"https?://[^\s<>\"']+")
 _VALID_MODES = frozenset({"multi-step", "single-pass"})
 _VALID_ACTIONS = frozenset({"call_tool", "synthesize", "refuse"})
 
@@ -46,7 +46,10 @@ def _safe_int(val: Any) -> int | None:
 
 
 def _normalize_url(url: str) -> str:
-    return url.rstrip(".,;:!?\"'").rstrip("/")
+    cleaned = url.rstrip(".,;:!?\"']")
+    while cleaned.endswith(")") and cleaned.count(")") > cleaned.count("("):
+        cleaned = cleaned[:-1].rstrip(".,;:!?\"']")
+    return cleaned.rstrip("/")
 
 
 def verify_citations(
@@ -183,7 +186,9 @@ class ResearchAgent:
             "Available tools:\n"
             f"{tools_desc}\n\n"
             "Respond strictly with a single JSON object matching:\n"
-            f"{PLANNER_SCHEMA_HINT}"
+            f"{PLANNER_SCHEMA_HINT}\n"
+            "IMPORTANT: 'action' MUST ALWAYS be 'call_tool', 'synthesize', or 'refuse' — "
+            "never put a tool name in 'action'."
         )
 
         history_lines: list[str] = []
@@ -372,6 +377,11 @@ class ResearchAgent:
             )
         action = str(parsed.get("action") or "").strip()
         if action not in _VALID_ACTIONS:
+            if self.tool_registry.get(action) is not None or action in {"wikipedia", "arxiv", "fred"}:
+                normalized = dict(parsed)
+                normalized["tool_name"] = normalized.get("tool_name") or action
+                normalized["action"] = "call_tool"
+                return normalized
             raise LLMError(
                 f"Planner returned invalid action {action!r}; expected one of {sorted(_VALID_ACTIONS)}.",
                 provider=self.llm_provider.provider_name,

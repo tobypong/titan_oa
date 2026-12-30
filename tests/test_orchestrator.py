@@ -347,6 +347,40 @@ def test_agent_fatal_llm_error_persists_failed_trace_and_raises(tmp_traces_dir: 
     assert "key=***" in traces[0]["metadata"]["error"]
 
 
+def test_agent_coerces_tool_name_action_to_call_tool() -> None:
+    llm = FakeLLMProvider(
+        json_responses=[
+            {
+                "action": "arxiv",
+                "reasoning": "Search arXiv for credit risk papers.",
+                "tool_args": {"query": "credit risk"},
+            },
+            {"action": "synthesize", "reasoning": "Synthesize retrieved arXiv paper."},
+        ],
+        text_responses=[
+            "## Answer\nMachine learning improves credit risk scoring [1].\n\n"
+            "## Analysis & Caveats\nBased on arXiv preprint.\n\n"
+            "## Sources\n1. https://arxiv.org/abs/2401.01234"
+        ],
+    )
+    with (
+        httpx.Client(transport=make_wikipedia_transport()) as wiki_c,
+        httpx.Client(transport=make_arxiv_transport()) as arxiv_c,
+        httpx.Client(transport=make_fred_transport()) as fred_c,
+    ):
+        registry = _build_offline_registry(wiki_c, arxiv_c, fred_c)
+        executor = ReliableToolExecutor(registry, sleep_fn=lambda _: None)
+        agent = ResearchAgent(llm, registry, executor)
+        resp = agent.run("Credit risk ML papers")
+
+    assert resp.trace.status == "completed"
+    assert resp.trace.steps[0].decision == "call_tool"
+    assert resp.trace.steps[0].tool_call is not None
+    assert resp.trace.steps[0].tool_call.tool_name == "arxiv"
+    assert len(resp.evidence) == 1
+    assert resp.evidence[0].source_type == "arxiv"
+
+
 # ---------------------------------------------------------------------------
 # verify_citations tests
 # ---------------------------------------------------------------------------
@@ -405,3 +439,26 @@ def test_verify_citations_zero_citations_with_evidence_gives_zero_ratio() -> Non
     assert cv.grounded_ratio == 0.0
     assert cv.uncited_evidence_ids == ["1", "2"]
     assert any("No inline citations" in w for w in cv.warnings)
+
+
+def test_verify_citations_balanced_parentheses_in_wikipedia_url() -> None:
+    wiki_url = "https://en.wikipedia.org/wiki/Neural_network_(machine_learning)"
+    ev = [
+        EvidenceItem(
+            id="1",
+            source_type="wikipedia",
+            title="Neural network (machine learning)",
+            url=wiki_url,
+            snippet="Neural network overview.",
+        )
+    ]
+    answer = (
+        f"See [Neural network]({wiki_url}) [1] "
+        f"(reference: {wiki_url}).\n"
+        f"Standalone: {wiki_url}"
+    )
+    cv = verify_citations(answer, ev)
+    assert cv.valid_citations == [1]
+    assert cv.invalid_citations == []
+    assert cv.grounded_ratio == 1.0
+    assert cv.warnings == []

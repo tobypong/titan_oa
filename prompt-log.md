@@ -344,3 +344,44 @@ Probed live models and found `gemini-2.5-flash` and `llama-3.3-70b-versatile` de
 
 Applied the updated Gemini/Groq/timeout defaults and Gemini 404 immediate fallback, updated `tests/test_llm.py`, verified all 66 pytest tests pass, and reported the results via `send_message`.
 
+### Assistant (2026-12-29 23:06:01 Pacific Standard Time)
+
+Committed updated model defaults & 404 fallback (`d31e94b`, 66/66 pytest pass) and resumed M3 Evals Implementer (`e7a4e8a0-9661-410a-b1ed-e564f259a3fd`) to run all reference questions, single-pass vs. multi-step comparisons, 18-question eval harness, and fault-injection suite.
+
+### Assistant (2026-12-29 23:06:10 Pacific Standard Time)
+
+Running `evals/run_reference.py` in the background; waiting for completion.
+
+### Assistant (2026-12-29 23:10:26 Pacific Standard Time)
+
+Liveness check (Cron 2): Orchestrator `d77f819e-b07b-478a-ad59-01c6096dc915` is active (`waiting_for_dependents`, `M3 Evals Implementer` running, `PEERS.md` updated at `07:06:01Z`). No action needed.
+
+### Assistant (2026-12-29 23:11:21 Pacific Standard Time)
+
+`evals/run_reference.py` is actively progressing (reached Q7/Q8); waiting for it to finish Q8 and the Q4/Q6 single-pass comparisons.
+
+### Assistant (2026-12-29 23:12:22 Pacific Standard Time)
+
+Reported the `orchestrator.py` planner action-coercion bug (observed on Q8) and the `export.arxiv.org` HTTP 429 rate-limit observation to the orchestrator; awaiting guidance before re-running M3 scripts.
+
+### Assistant (2026-12-29 23:12:48 Pacific Standard Time)
+
+Standing by for confirmation that the `research_agent/orchestrator.py` fixes have landed before adding the two regression tests and running `pytest`.
+
+### Assistant (2026-12-29 23:12:54 Pacific Standard Time)
+
+Reading `orchestrator.py` and `evals/` confirmed two fixes needed in `orchestrator.py` (parenthesis-safe URL normalization for Wikipedia URLs and coercing registered tool names when emitted as `"action"`). Waiting for M2 Core Implementer (`9b1f651c-282c-46c0-a50b-25367a11d515`) to complete the patch.
+
+### Assistant (2026-12-29 23:13:12 Pacific Standard Time)
+
+Applied both surgical fixes in `research_agent/orchestrator.py`, verified all 66 pytest tests pass, and reported the outcome via `send_message`.
+
+### Assistant (2026-12-29 23:13:25 Pacific Standard Time)
+
+Dispatched regression test updates to M2 Test Writer (`bb524eea-f573-45d8-b5f1-18183388e2d1`) and updated M3 Evals Implementer (`e7a4e8a0-9661-410a-b1ed-e564f259a3fd`) to run all Phase 3 evaluations.
+迅速
+
+### Assistant (2026-12-29 23:13:35 Pacific Standard Time)
+
+Added `test_agent_coerces_tool_name_action_to_call_tool` and `test_verify_citations_balanced_parentheses_in_wikipedia_url` to `tests/test_orchestrator.py`, verified all 68 offline tests pass (`d:\titan_ai_assessment\.venv\Scripts\pytest.exe -v`), and reported back via `send_message`.
+
