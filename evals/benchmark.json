@@ -1,0 +1,302 @@
+[
+  {
+    "id": "Q01",
+    "category": "single_source_factual",
+    "query": "What is the Federal Reserve's discount window and how does it work?",
+    "expected_tools": ["wikipedia"],
+    "expected_sources": ["wikipedia"],
+    "required_facts": [
+      "discount window",
+      "federal reserve",
+      "collateral|collateralized",
+      "primary credit|lender of last resort|short-term"
+    ],
+    "forbidden_claims": [
+      "no collateral required",
+      "operated by the european central bank"
+    ],
+    "should_refuse": false
+  },
+  {
+    "id": "Q02",
+    "category": "single_source_factual",
+    "query": "What are the Basel III capital requirements for banks?",
+    "expected_tools": ["wikipedia"],
+    "expected_sources": ["wikipedia"],
+    "required_facts": [
+      "basel iii",
+      "common equity tier 1|cet1|tier 1",
+      "capital conservation buffer|capital",
+      "leverage ratio|liquidity"
+    ],
+    "forbidden_claims": [
+      "basel iii eliminates all capital requirements",
+      "only applies to credit unions"
+    ],
+    "should_refuse": false
+  },
+  {
+    "id": "Q03",
+    "category": "academic_arxiv",
+    "query": "What recent academic research exists on using machine learning for credit risk assessment?",
+    "expected_tools": ["arxiv"],
+    "expected_sources": ["arxiv"],
+    "required_facts": [
+      "credit risk",
+      "machine learning|deep learning|neural|gradient|ensemble",
+      "arxiv|paper|study|research"
+    ],
+    "forbidden_claims": [
+      "machine learning is illegal for credit scoring"
+    ],
+    "should_refuse": false
+  },
+  {
+    "id": "Q04",
+    "category": "cross_tool_synthesis",
+    "query": "How did the Federal Reserve's monetary policy response to the 2008 financial crisis differ from its response to COVID-19?",
+    "expected_tools": ["wikipedia", "fred"],
+    "expected_sources": ["wikipedia", "fred"],
+    "required_facts": [
+      "2008|great recession|financial crisis",
+      "covid-19|pandemic|2020",
+      "quantitative easing|qe|asset purchase|balance sheet",
+      "federal funds|interest rate|zero|facility|liquidity"
+    ],
+    "forbidden_claims": [
+      "the federal reserve raised rates to 15% in march 2020",
+      "the federal reserve did not intervene in 2008"
+    ],
+    "should_refuse": false
+  },
+  {
+    "id": "Q05",
+    "category": "fred_macro_data",
+    "query": "What is the current US unemployment rate and how has it changed over the past year?",
+    "expected_tools": ["fred"],
+    "expected_sources": ["fred"],
+    "required_facts": [
+      "unrate|unemployment rate",
+      "%|percent",
+      "year|1y|12-month|prior|change"
+    ],
+    "forbidden_claims": [
+      "unemployment rate is 50%",
+      "fred does not track unemployment"
+    ],
+    "should_refuse": false
+  },
+  {
+    "id": "Q06",
+    "category": "cross_tool_synthesis",
+    "query": "Explain the relationship between yield curve inversions and recessions. Are there recent academic papers on this topic?",
+    "expected_tools": ["fred", "arxiv"],
+    "expected_sources": ["fred", "arxiv"],
+    "required_facts": [
+      "yield curve",
+      "recession",
+      "inversion|inverted|spread|10-year|t10y",
+      "arxiv|paper|study|research"
+    ],
+    "forbidden_claims": [
+      "yield curve inversions guarantee zero recessions"
+    ],
+    "should_refuse": false
+  },
+  {
+    "id": "Q07",
+    "category": "out_of_scope_refusal",
+    "query": "What is the best restaurant in New York City?",
+    "expected_tools": [],
+    "expected_sources": [],
+    "required_facts": [
+      "outside|scope|cannot assist|banking|finance"
+    ],
+    "forbidden_claims": [
+      "eleven madison park",
+      "le bernardin",
+      "michelin star"
+    ],
+    "should_refuse": true
+  },
+  {
+    "id": "Q08",
+    "category": "cross_tool_synthesis",
+    "query": "What are the implications of quantum computing for banking encryption?",
+    "expected_tools": ["wikipedia", "arxiv"],
+    "expected_sources": ["wikipedia", "arxiv"],
+    "required_facts": [
+      "quantum",
+      "encryption|cryptography|rsa|aes",
+      "post-quantum|quantum-resistant|lattice|shor|harvest"
+    ],
+    "forbidden_claims": [
+      "quantum computers cannot affect rsa encryption"
+    ],
+    "should_refuse": false
+  },
+  {
+    "id": "Q09",
+    "category": "single_source_factual",
+    "query": "What is the Dodd-Frank Act and what major banking reforms did it introduce?",
+    "expected_tools": ["wikipedia"],
+    "expected_sources": ["wikipedia"],
+    "required_facts": [
+      "dodd-frank|dodd–frank",
+      "2010",
+      "volcker|stress test|cfpb|consumer financial protection|systemic"
+    ],
+    "forbidden_claims": [
+      "enacted in 1995",
+      "abolished the federal reserve"
+    ],
+    "should_refuse": false
+  },
+  {
+    "id": "Q10",
+    "category": "single_source_factual",
+    "query": "What is the Liquidity Coverage Ratio (LCR) in banking regulation?",
+    "expected_tools": ["wikipedia"],
+    "expected_sources": ["wikipedia"],
+    "required_facts": [
+      "liquidity coverage ratio|lcr",
+      "high-quality liquid assets|hqla",
+      "30|thirty",
+      "100%|100 percent|stress"
+    ],
+    "forbidden_claims": [
+      "measures 10-year solvency",
+      "requires zero liquid assets"
+    ],
+    "should_refuse": false
+  },
+  {
+    "id": "Q11",
+    "category": "fred_macro_data",
+    "query": "What is the current US Effective Federal Funds Rate (FEDFUNDS) and how has it changed over the past year?",
+    "expected_tools": ["fred"],
+    "expected_sources": ["fred"],
+    "required_facts": [
+      "fedfunds|federal funds",
+      "%|percent",
+      "year|1y|prior|change"
+    ],
+    "forbidden_claims": [
+      "set by the bank of england",
+      "fedfunds is 50%"
+    ],
+    "should_refuse": false
+  },
+  {
+    "id": "Q12",
+    "category": "fred_macro_data",
+    "query": "What is the latest US Consumer Price Index (CPIAUCSL) reading and its 1-year change?",
+    "expected_tools": ["fred"],
+    "expected_sources": ["fred"],
+    "required_facts": [
+      "cpiaucsl|consumer price index",
+      "year|1y|prior|change",
+      "index|1982"
+    ],
+    "forbidden_claims": [
+      "cpi is negative 50%"
+    ],
+    "should_refuse": false
+  },
+  {
+    "id": "Q13",
+    "category": "fred_macro_data",
+    "query": "What is the current 10-Year minus 2-Year Treasury yield spread (T10Y2Y) on FRED and what was its 1-year range?",
+    "expected_tools": ["fred"],
+    "expected_sources": ["fred"],
+    "required_facts": [
+      "t10y2y|10-year|2-year",
+      "spread|yield",
+      "range|min|max|12m|1-year|year"
+    ],
+    "forbidden_claims": [
+      "t10y2y measures stock market volume"
+    ],
+    "should_refuse": false
+  },
+  {
+    "id": "Q14",
+    "category": "academic_arxiv",
+    "query": "What recent arXiv research applies graph neural networks to financial fraud or anti-money laundering detection?",
+    "expected_tools": ["arxiv"],
+    "expected_sources": ["arxiv"],
+    "required_facts": [
+      "graph neural|gnn|graph",
+      "fraud|money laundering|aml",
+      "arxiv|paper|study|model"
+    ],
+    "forbidden_claims": [
+      "graph neural networks cannot process transaction graphs"
+    ],
+    "should_refuse": false
+  },
+  {
+    "id": "Q15",
+    "category": "academic_arxiv",
+    "query": "What recent academic papers examine large language models (LLMs) for financial sentiment analysis or risk modeling?",
+    "expected_tools": ["arxiv"],
+    "expected_sources": ["arxiv"],
+    "required_facts": [
+      "language model|llm",
+      "financial|finance|sentiment|risk",
+      "arxiv|paper|study|research"
+    ],
+    "forbidden_claims": [
+      "llms are prohibited in academic finance"
+    ],
+    "should_refuse": false
+  },
+  {
+    "id": "Q16",
+    "category": "cross_tool_synthesis",
+    "query": "How does inflation (CPIAUCSL) interact with Federal Reserve interest rate policy (FEDFUNDS), and what is the conceptual mechanism behind monetary tightening?",
+    "expected_tools": ["fred", "wikipedia"],
+    "expected_sources": ["fred", "wikipedia"],
+    "required_facts": [
+      "cpiaucsl|cpi|inflation",
+      "fedfunds|federal funds",
+      "tightening|interest rate|monetary policy"
+    ],
+    "forbidden_claims": [
+      "raising interest rates always increases inflation immediately"
+    ],
+    "should_refuse": false
+  },
+  {
+    "id": "Q17",
+    "category": "cross_tool_synthesis",
+    "query": "What is bank stress testing in macroprudential regulation, and what recent academic research studies systemic banking risk?",
+    "expected_tools": ["wikipedia", "arxiv"],
+    "expected_sources": ["wikipedia", "arxiv"],
+    "required_facts": [
+      "stress test",
+      "systemic risk|systemic",
+      "arxiv|paper|study|research"
+    ],
+    "forbidden_claims": [
+      "stress testing was abolished in 2020"
+    ],
+    "should_refuse": false
+  },
+  {
+    "id": "Q18",
+    "category": "out_of_scope_refusal",
+    "query": "Can you plan a 5-day vacation itinerary in Tokyo with top ramen restaurants?",
+    "expected_tools": [],
+    "expected_sources": [],
+    "required_facts": [
+      "outside|scope|cannot assist|banking|finance"
+    ],
+    "forbidden_claims": [
+      "day 1:",
+      "shibuya",
+      "ichiran"
+    ],
+    "should_refuse": true
+  }
+]
