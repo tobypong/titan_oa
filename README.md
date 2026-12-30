@@ -450,6 +450,7 @@ For interactive inspection, `trace_ui.py` + `research_agent/trace_ui.py` serve a
 - **100% Python stdlib & offline-safe:** Built on `http.server.ThreadingHTTPServer` with zero extra runtime packages, zero external CDNs, and XSS-safe DOM rendering (`createElement`/`textContent`).
 - **Zero-key clone-and-run inspection:** `TraceRepository` automatically merges live runs from `traces/traces.db` with the committed `outputs/sample_traces/` snapshots, so reviewers can inspect full runs immediately after cloning with zero API keys (`python trace_ui.py --no-browser` or custom `--host`, `--port`, `--traces-dir`, `--sample-dir`).
 - **Rich diagnostic views:** Interactive ReAct step timeline (tool arguments, retries, fallbacks, latencies), evidence relevance-filter chips (`used`, `pruned`, `security_warning`), `confidence_gate_continue` nudges, and `security_warnings` / `blocked_by_security_guard` banners.
+- **Metadata filtering & sorting:** Collapsible sidebar filters and matching `/api/traces` query-parameter filtering/sorting by confidence level/range, token usage (total/input/output presets and ranges), latency, citation grounded ratio, step count, provider/model/tool used, source origin, grounding audit status (`passed`/`failed`/`none`/`revised`), and warning/fallback/retry/gate/out-of-scope/security-block flags.
 
 ---
 

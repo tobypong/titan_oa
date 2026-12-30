@@ -10,8 +10,9 @@ import json
 from pathlib import Path
 import re
 import sqlite3
+import sys
 from typing import Any
-from urllib.parse import unquote, urlparse
+from urllib.parse import parse_qs, unquote, urlparse
 
 from research_agent.tracing import TraceStore
 
@@ -90,6 +91,90 @@ def _extract_retries_from_steps(steps: list[Any]) -> int:
     return total
 
 
+def _extract_tools_from_steps(steps: list[Any]) -> list[str]:
+    tools: set[str] = set()
+    for step in steps:
+        if not isinstance(step, dict):
+            continue
+        tr = step.get("tool_result")
+        tc = step.get("tool_call")
+        tool_name = ""
+        if isinstance(tr, dict) and str(tr.get("tool_name") or "").strip():
+            tool_name = str(tr.get("tool_name")).strip()
+        elif isinstance(tc, dict) and str(tc.get("tool_name") or "").strip():
+            tool_name = str(tc.get("tool_name")).strip()
+        if tool_name:
+            tools.add(tool_name)
+    return sorted(tools)
+
+
+def _extract_metadata_fields(
+    metadata: dict[str, Any],
+    *,
+    model: str,
+    fallback_default: list[str],
+    retries_default: int,
+    tools_used: list[str],
+) -> dict[str, Any]:
+    security_warnings = metadata.get("security_warnings")
+    warning_count = len(security_warnings) if isinstance(security_warnings, list) else 0
+
+    raw_fallbacks = metadata.get("fallbacks_used")
+    if isinstance(raw_fallbacks, list) and raw_fallbacks:
+        fallbacks_used = [str(item) for item in raw_fallbacks]
+    else:
+        fallbacks_used = list(fallback_default)
+
+    retries_total = (
+        _safe_int(metadata.get("retries_total"), 0)
+        if "retries_total" in metadata
+        else retries_default
+    )
+    total_input_tokens = _safe_int(metadata.get("total_input_tokens"), 0)
+    total_output_tokens = _safe_int(metadata.get("total_output_tokens"), 0)
+
+    raw_models_used = metadata.get("models_used")
+    models_used: list[str] = []
+    if isinstance(raw_models_used, list):
+        for entry in raw_models_used:
+            cleaned = str(entry or "").strip()
+            if cleaned and cleaned not in models_used:
+                models_used.append(cleaned)
+    if not models_used and model.strip():
+        models_used.append(model.strip())
+
+    evidence_count = _safe_int(metadata.get("evidence_count"), 0)
+    retrieved_evidence_count = _safe_int(
+        metadata.get("retrieved_evidence_count"),
+        evidence_count,
+    )
+
+    grounding_audit = metadata.get("grounding_audit")
+    if isinstance(grounding_audit, dict) and "passed" in grounding_audit:
+        grounding_audit_status = "passed" if bool(grounding_audit["passed"]) else "failed"
+    else:
+        grounding_audit_status = "none"
+
+    return {
+        "final_confidence": _safe_optional_float(metadata.get("final_confidence")),
+        "confidence_threshold": _safe_optional_float(metadata.get("confidence_threshold")),
+        "confidence_gate_triggers": _safe_int(metadata.get("confidence_gate_triggers"), 0),
+        "security_warning_count": warning_count,
+        "fallbacks_used": fallbacks_used,
+        "retries_total": retries_total,
+        "blocked_by_security_guard": bool(metadata.get("blocked_by_security_guard", False)),
+        "total_input_tokens": total_input_tokens,
+        "total_output_tokens": total_output_tokens,
+        "total_tokens": total_input_tokens + total_output_tokens,
+        "models_used": models_used,
+        "tools_used": sorted({str(t).strip() for t in tools_used if str(t).strip()}),
+        "evidence_count": evidence_count,
+        "retrieved_evidence_count": retrieved_evidence_count,
+        "grounding_audit_status": grounding_audit_status,
+        "grounding_revised": bool(metadata.get("grounding_revised", False)),
+    }
+
+
 def _summary_from_trace_dict(
     trace: dict[str, Any],
     *,
@@ -102,29 +187,23 @@ def _summary_from_trace_dict(
         if isinstance(trace.get("citation_verification"), dict)
         else {}
     )
-    security_warnings = metadata.get("security_warnings")
-    warning_count = len(security_warnings) if isinstance(security_warnings, list) else 0
-
-    raw_fallbacks = metadata.get("fallbacks_used")
-    if isinstance(raw_fallbacks, list) and raw_fallbacks:
-        fallbacks_used = [str(item) for item in raw_fallbacks]
-    else:
-        fallbacks_used = _extract_fallbacks_from_steps(steps)
-
-    retries_total = (
-        _safe_int(metadata.get("retries_total"), 0)
-        if "retries_total" in metadata
-        else _extract_retries_from_steps(steps)
-    )
+    model = str(trace.get("model") or "")
     status = str(trace.get("status") or "unknown")
     out_of_scope = bool(metadata.get("out_of_scope") or status == "refused")
+    meta_fields = _extract_metadata_fields(
+        metadata,
+        model=model,
+        fallback_default=_extract_fallbacks_from_steps(steps),
+        retries_default=_extract_retries_from_steps(steps),
+        tools_used=_extract_tools_from_steps(steps),
+    )
 
     return {
         "run_id": str(trace.get("run_id") or ""),
         "query": str(trace.get("query") or ""),
         "mode": str(trace.get("mode") or ""),
         "provider": str(trace.get("provider") or ""),
-        "model": str(trace.get("model") or ""),
+        "model": model,
         "created_at": str(trace.get("created_at") or ""),
         "total_latency_ms": _safe_float(trace.get("total_latency_ms"), 0.0),
         "status": status,
@@ -132,15 +211,287 @@ def _summary_from_trace_dict(
         "grounded_ratio": _safe_float(cv.get("grounded_ratio"), 1.0),
         "total_citations": _safe_int(cv.get("total_citations"), 0),
         "step_count": len(steps),
-        "final_confidence": _safe_optional_float(metadata.get("final_confidence")),
-        "security_warning_count": warning_count,
-        "fallbacks_used": fallbacks_used,
-        "retries_total": retries_total,
-        "blocked_by_security_guard": bool(metadata.get("blocked_by_security_guard", False)),
-        "total_input_tokens": _safe_int(metadata.get("total_input_tokens"), 0),
-        "total_output_tokens": _safe_int(metadata.get("total_output_tokens"), 0),
+        **meta_fields,
         "source_origin": source_origin,
     }
+
+
+def _first_param(params: dict[str, list[str]], name: str) -> str:
+    values = params.get(name)
+    if not values:
+        return ""
+    return str(values[0] or "").strip()
+
+
+def _parse_query_float(params: dict[str, list[str]], name: str) -> float | None:
+    raw = _first_param(params, name)
+    if not raw:
+        return None
+    try:
+        return float(raw)
+    except ValueError as exc:
+        raise ValueError(f"Invalid numeric value for '{name}': {raw!r}") from exc
+
+
+def _parse_query_int(params: dict[str, list[str]], name: str) -> int | None:
+    raw = _first_param(params, name)
+    if not raw:
+        return None
+    try:
+        return int(raw)
+    except ValueError as exc:
+        raise ValueError(f"Invalid numeric value for '{name}': {raw!r}") from exc
+
+
+def _parse_query_bool(params: dict[str, list[str]], name: str) -> bool:
+    return _first_param(params, name).lower() in {"1", "true", "yes", "on"}
+
+
+def _get_token_metric_value(item: dict[str, Any], token_metric: str) -> int:
+    if token_metric == "input":
+        return _safe_int(item.get("total_input_tokens"), 0)
+    if token_metric == "output":
+        return _safe_int(item.get("total_output_tokens"), 0)
+    if "total_tokens" in item:
+        return _safe_int(item.get("total_tokens"), 0)
+    return _safe_int(item.get("total_input_tokens"), 0) + _safe_int(
+        item.get("total_output_tokens"), 0
+    )
+
+
+def filter_trace_summaries(
+    summaries: list[dict[str, Any]],
+    query_params: dict[str, list[str]] | None = None,
+) -> list[dict[str, Any]]:
+    """Filter and sort trace summary dicts according to HTTP query parameters."""
+    params = query_params or {}
+
+    q = _first_param(params, "q").lower()
+    status_val = _first_param(params, "status")
+    mode_val = _first_param(params, "mode")
+    provider_val = _first_param(params, "provider")
+    model_val = _first_param(params, "model")
+    tool_val = _first_param(params, "tool")
+    origin_val = _first_param(params, "source_origin")
+    audit_val = _first_param(params, "grounding_audit")
+    confidence_level = _first_param(params, "confidence_level").lower()
+    token_metric = _first_param(params, "token_metric").lower() or "total"
+    token_level = _first_param(params, "token_level").lower()
+    sort_val = _first_param(params, "sort").lower() or "created_desc"
+
+    min_conf = _parse_query_float(params, "min_confidence")
+    max_conf = _parse_query_float(params, "max_confidence")
+    min_tokens = _parse_query_int(params, "min_tokens")
+    max_tokens = _parse_query_int(params, "max_tokens")
+    min_latency_ms = _parse_query_float(params, "min_latency_ms")
+    max_latency_ms = _parse_query_float(params, "max_latency_ms")
+    min_grounded_ratio = _parse_query_float(params, "min_grounded_ratio")
+    max_grounded_ratio = _parse_query_float(params, "max_grounded_ratio")
+    min_steps = _parse_query_int(params, "min_steps")
+    max_steps = _parse_query_int(params, "max_steps")
+
+    warnings_only = _parse_query_bool(params, "warnings_only")
+    fallbacks_only = _parse_query_bool(params, "fallbacks_only")
+    retries_only = _parse_query_bool(params, "retries_only")
+    confidence_gate_only = _parse_query_bool(params, "confidence_gate_only")
+    out_of_scope_only = _parse_query_bool(params, "out_of_scope_only")
+    blocked_only = _parse_query_bool(params, "blocked_only")
+
+    filtered: list[dict[str, Any]] = []
+    for item in summaries:
+        if status_val and status_val != "all" and item.get("status") != status_val:
+            continue
+        if mode_val and mode_val != "all" and item.get("mode") != mode_val:
+            continue
+        if provider_val and provider_val != "all" and item.get("provider") != provider_val:
+            continue
+        if model_val and model_val != "all":
+            models_used = item.get("models_used") if isinstance(item.get("models_used"), list) else []
+            if item.get("model") != model_val and model_val not in models_used:
+                continue
+        if tool_val and tool_val != "all":
+            tools_used = item.get("tools_used") if isinstance(item.get("tools_used"), list) else []
+            if tool_val == "none":
+                if len(tools_used) != 0:
+                    continue
+            elif tool_val not in tools_used:
+                continue
+        if origin_val and origin_val != "all" and (item.get("source_origin") or "db") != origin_val:
+            continue
+        if audit_val and audit_val != "all":
+            audit_status = str(item.get("grounding_audit_status") or "none")
+            if audit_val == "revised":
+                if not bool(item.get("grounding_revised", False)):
+                    continue
+            elif audit_status != audit_val:
+                continue
+
+        conf = _safe_optional_float(item.get("final_confidence"))
+        if confidence_level and confidence_level != "all":
+            if confidence_level == "high" and not (conf is not None and conf >= 0.8):
+                continue
+            if confidence_level == "medium" and not (conf is not None and 0.5 <= conf < 0.8):
+                continue
+            if confidence_level == "low" and not (conf is not None and conf < 0.5):
+                continue
+            if confidence_level == "recorded" and conf is None:
+                continue
+            if confidence_level == "missing" and conf is not None:
+                continue
+        if min_conf is not None and (conf is None or conf < min_conf):
+            continue
+        if max_conf is not None and (conf is None or conf > max_conf):
+            continue
+
+        tok = _get_token_metric_value(item, token_metric)
+        if token_level and token_level != "all":
+            if token_level == "zero" and tok != 0:
+                continue
+            if token_level == "low" and not (0 < tok < 2000):
+                continue
+            if token_level == "medium" and not (2000 <= tok <= 10000):
+                continue
+            if token_level == "high" and not (tok > 10000):
+                continue
+        if min_tokens is not None and tok < min_tokens:
+            continue
+        if max_tokens is not None and tok > max_tokens:
+            continue
+
+        lat = _safe_float(item.get("total_latency_ms"), 0.0)
+        if min_latency_ms is not None and lat < min_latency_ms:
+            continue
+        if max_latency_ms is not None and lat > max_latency_ms:
+            continue
+
+        ratio = _safe_float(item.get("grounded_ratio"), 1.0)
+        if min_grounded_ratio is not None and ratio < min_grounded_ratio:
+            continue
+        if max_grounded_ratio is not None and ratio > max_grounded_ratio:
+            continue
+
+        steps = _safe_int(item.get("step_count"), 0)
+        if min_steps is not None and steps < min_steps:
+            continue
+        if max_steps is not None and steps > max_steps:
+            continue
+
+        if warnings_only and not (
+            _safe_int(item.get("security_warning_count"), 0) > 0
+            or bool(item.get("blocked_by_security_guard", False))
+        ):
+            continue
+        if fallbacks_only and not (
+            isinstance(item.get("fallbacks_used"), list) and len(item["fallbacks_used"]) > 0
+        ):
+            continue
+        if retries_only and not (_safe_int(item.get("retries_total"), 0) > 0):
+            continue
+        if confidence_gate_only and not (_safe_int(item.get("confidence_gate_triggers"), 0) > 0):
+            continue
+        if out_of_scope_only and not bool(item.get("out_of_scope", False)):
+            continue
+        if blocked_only and not bool(item.get("blocked_by_security_guard", False)):
+            continue
+
+        if q:
+            models_used = item.get("models_used") if isinstance(item.get("models_used"), list) else []
+            tools_used = item.get("tools_used") if isinstance(item.get("tools_used"), list) else []
+            hay = " ".join(
+                [
+                    str(item.get("run_id") or ""),
+                    str(item.get("query") or ""),
+                    str(item.get("provider") or ""),
+                    str(item.get("model") or ""),
+                    " ".join(str(m) for m in models_used),
+                    " ".join(str(t) for t in tools_used),
+                ]
+            ).lower()
+            if q not in hay:
+                continue
+
+        filtered.append(item)
+
+    if sort_val == "created_asc":
+        filtered.sort(key=_sort_key_created_at)
+    elif sort_val == "confidence_desc":
+        filtered.sort(
+            key=lambda it: (
+                0 if _safe_optional_float(it.get("final_confidence")) is not None else 1,
+                -(_safe_optional_float(it.get("final_confidence")) or 0.0),
+                -_sort_key_created_at(it)[0],
+                str(it.get("run_id") or ""),
+            )
+        )
+    elif sort_val == "confidence_asc":
+        filtered.sort(
+            key=lambda it: (
+                0 if _safe_optional_float(it.get("final_confidence")) is not None else 1,
+                _safe_optional_float(it.get("final_confidence")) or 0.0,
+                -_sort_key_created_at(it)[0],
+                str(it.get("run_id") or ""),
+            )
+        )
+    elif sort_val == "tokens_desc":
+        filtered.sort(
+            key=lambda it: (
+                -_get_token_metric_value(it, token_metric),
+                -_sort_key_created_at(it)[0],
+            )
+        )
+    elif sort_val == "tokens_asc":
+        filtered.sort(
+            key=lambda it: (
+                _get_token_metric_value(it, token_metric),
+                -_sort_key_created_at(it)[0],
+            )
+        )
+    elif sort_val == "latency_desc":
+        filtered.sort(
+            key=lambda it: (
+                -_safe_float(it.get("total_latency_ms"), 0.0),
+                -_sort_key_created_at(it)[0],
+            )
+        )
+    elif sort_val == "latency_asc":
+        filtered.sort(
+            key=lambda it: (
+                _safe_float(it.get("total_latency_ms"), 0.0),
+                -_sort_key_created_at(it)[0],
+            )
+        )
+    elif sort_val == "steps_desc":
+        filtered.sort(
+            key=lambda it: (
+                -_safe_int(it.get("step_count"), 0),
+                -_sort_key_created_at(it)[0],
+            )
+        )
+    elif sort_val == "steps_asc":
+        filtered.sort(
+            key=lambda it: (
+                _safe_int(it.get("step_count"), 0),
+                -_sort_key_created_at(it)[0],
+            )
+        )
+    elif sort_val == "grounded_asc":
+        filtered.sort(
+            key=lambda it: (
+                _safe_float(it.get("grounded_ratio"), 1.0),
+                -_sort_key_created_at(it)[0],
+            )
+        )
+    elif sort_val == "grounded_desc":
+        filtered.sort(
+            key=lambda it: (
+                -_safe_float(it.get("grounded_ratio"), 1.0),
+                -_sort_key_created_at(it)[0],
+            )
+        )
+    else:
+        filtered.sort(key=_sort_key_created_at, reverse=True)
+
+    return filtered
 
 
 class TraceRepository:
@@ -166,6 +517,7 @@ class TraceRepository:
         step_counts: dict[str, int] = {}
         fallback_rows: dict[str, list[str]] = {}
         retry_totals: dict[str, int] = {}
+        tool_sets: dict[str, set[str]] = {}
         run_count = 0
 
         with closing(store._connect()) as conn:
@@ -182,9 +534,12 @@ class TraceRepository:
             ).fetchall():
                 rid = str(row["run_id"])
                 retry_totals[rid] = retry_totals.get(rid, 0) + _safe_int(row["retries"], 0)
+                t_name = str(row["tool_name"] or "").strip()
+                if t_name:
+                    tool_sets.setdefault(rid, set()).add(t_name)
                 if row["fallback_used"]:
                     fb_from = str(row["fallback_from"] or "unknown")
-                    to_tool = str(row["tool_name"] or "unknown")
+                    to_tool = t_name or "unknown"
                     fallback_rows.setdefault(rid, []).append(f"{fb_from}->{to_tool}")
 
         summaries: dict[str, dict[str, Any]] = {}
@@ -193,28 +548,23 @@ class TraceRepository:
             if not _is_safe_run_id(run_id):
                 continue
             metadata = item.get("metadata") if isinstance(item.get("metadata"), dict) else {}
-            security_warnings = metadata.get("security_warnings")
-            warning_count = len(security_warnings) if isinstance(security_warnings, list) else 0
-            raw_fallbacks = metadata.get("fallbacks_used")
-            if isinstance(raw_fallbacks, list) and raw_fallbacks:
-                fallbacks_used = [str(fb) for fb in raw_fallbacks]
-            else:
-                fallbacks_used = fallback_rows.get(run_id, [])
-
-            retries_total = (
-                _safe_int(metadata.get("retries_total"), 0)
-                if "retries_total" in metadata
-                else retry_totals.get(run_id, 0)
-            )
+            model = str(item.get("model") or "")
             status = str(item.get("status") or "unknown")
             out_of_scope = bool(item.get("out_of_scope") or status == "refused")
+            meta_fields = _extract_metadata_fields(
+                metadata,
+                model=model,
+                fallback_default=fallback_rows.get(run_id, []),
+                retries_default=retry_totals.get(run_id, 0),
+                tools_used=sorted(tool_sets.get(run_id, set())),
+            )
 
             summaries[run_id] = {
                 "run_id": run_id,
                 "query": str(item.get("query") or ""),
                 "mode": str(item.get("mode") or ""),
                 "provider": str(item.get("provider") or ""),
-                "model": str(item.get("model") or ""),
+                "model": model,
                 "created_at": str(item.get("created_at") or ""),
                 "total_latency_ms": _safe_float(item.get("total_latency_ms"), 0.0),
                 "status": status,
@@ -222,15 +572,7 @@ class TraceRepository:
                 "grounded_ratio": _safe_float(item.get("grounded_ratio"), 1.0),
                 "total_citations": _safe_int(item.get("total_citations"), 0),
                 "step_count": step_counts.get(run_id, 0),
-                "final_confidence": _safe_optional_float(metadata.get("final_confidence")),
-                "security_warning_count": warning_count,
-                "fallbacks_used": fallbacks_used,
-                "retries_total": retries_total,
-                "blocked_by_security_guard": bool(
-                    metadata.get("blocked_by_security_guard", False)
-                ),
-                "total_input_tokens": _safe_int(metadata.get("total_input_tokens"), 0),
-                "total_output_tokens": _safe_int(metadata.get("total_output_tokens"), 0),
+                **meta_fields,
                 "source_origin": "db",
             }
         return summaries, store
@@ -292,8 +634,13 @@ class TraceRepository:
         }
         return ordered, merged, store, sample_entries, counts
 
-    def list_traces(self) -> list[dict[str, Any]]:
+    def list_traces(
+        self,
+        query_params: dict[str, list[str]] | None = None,
+    ) -> list[dict[str, Any]]:
         ordered, _, _, _, _ = self._collect_index()
+        if query_params:
+            return filter_trace_summaries(ordered, query_params)
         return ordered
 
     def health(self) -> dict[str, Any]:
@@ -487,7 +834,7 @@ _HTML_PAGE = r"""<!DOCTYPE html>
 
     .workspace {
       display: grid;
-      grid-template-columns: 360px 1fr;
+      grid-template-columns: 400px 1fr;
       flex: 1;
       min-height: 0;
     }
@@ -507,9 +854,10 @@ _HTML_PAGE = r"""<!DOCTYPE html>
       flex-direction: column;
       gap: 8px;
       background: var(--surface-alt);
+      flex-shrink: 0;
     }
 
-    .search-input, .select-input {
+    .search-input, .select-input, .meta-input, .meta-select {
       width: 100%;
       padding: 7px 10px;
       border: 1px solid var(--border-strong);
@@ -519,7 +867,12 @@ _HTML_PAGE = r"""<!DOCTYPE html>
       font-size: 13px;
       font-family: var(--font-sans);
     }
-    .search-input:focus, .select-input:focus {
+    .meta-input, .meta-select {
+      padding: 4px 7px;
+      font-size: 12px;
+      border-radius: 6px;
+    }
+    .search-input:focus, .select-input:focus, .meta-input:focus, .meta-select:focus {
       outline: 2px solid var(--accent-soft);
       border-color: var(--accent);
     }
@@ -530,6 +883,107 @@ _HTML_PAGE = r"""<!DOCTYPE html>
       gap: 8px;
     }
 
+    .filter-toolbar {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+    .filter-toolbar .meta-select {
+      flex: 1;
+      min-width: 0;
+    }
+    .btn-compact {
+      padding: 4px 8px;
+      font-size: 11.5px;
+      white-space: nowrap;
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+    }
+    .btn:disabled {
+      opacity: 0.45;
+      cursor: not-allowed;
+    }
+
+    .count-pill {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      min-width: 16px;
+      height: 16px;
+      padding: 0 5px;
+      border-radius: 999px;
+      font-size: 10.5px;
+      font-weight: 700;
+      background: var(--accent);
+      color: #ffffff;
+    }
+    .btn-active .count-pill {
+      background: #ffffff;
+      color: var(--accent);
+    }
+
+    .metadata-filters-panel {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      padding: 8px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      max-height: 44vh;
+      overflow-y: auto;
+    }
+    .metadata-filters-panel[hidden] {
+      display: none;
+    }
+
+    .meta-group {
+      display: flex;
+      flex-direction: column;
+      gap: 5px;
+      padding-bottom: 7px;
+      border-bottom: 1px solid var(--border);
+    }
+    .meta-group:last-child {
+      padding-bottom: 0;
+      border-bottom: none;
+    }
+    .meta-group-header {
+      font-size: 10.5px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+      color: var(--text-faint);
+    }
+
+    .meta-select-row {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 6px;
+    }
+
+    .meta-range-row {
+      display: grid;
+      grid-template-columns: 88px 1fr 1fr;
+      gap: 6px;
+      align-items: center;
+    }
+    .meta-range-label {
+      font-size: 11.5px;
+      color: var(--text-muted);
+      font-weight: 500;
+      white-space: nowrap;
+    }
+
+    .filter-flags-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 4px 8px;
+      font-size: 11.5px;
+      color: var(--text-muted);
+    }
+
     .filter-toggles {
       display: flex;
       align-items: center;
@@ -537,6 +991,39 @@ _HTML_PAGE = r"""<!DOCTYPE html>
       gap: 8px;
       font-size: 12px;
       color: var(--text-muted);
+    }
+
+    .active-chips {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 4px;
+    }
+    .filter-chip {
+      appearance: none;
+      border: 1px solid #93c5fd;
+      background: var(--accent-soft);
+      color: var(--accent-text);
+      border-radius: 999px;
+      padding: 1px 7px;
+      font-size: 11px;
+      font-weight: 600;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      line-height: 1.4;
+    }
+    .filter-chip:hover {
+      background: #bfdbfe;
+    }
+
+    .run-item-meta {
+      font-size: 11px;
+      color: var(--text-faint);
+      font-family: var(--font-mono);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
     }
 
     .checkbox-label {
@@ -1021,7 +1508,7 @@ _HTML_PAGE = r"""<!DOCTYPE html>
     @media (max-width: 920px) {
       .workspace {
         grid-template-columns: 1fr;
-        grid-template-rows: 300px 1fr;
+        grid-template-rows: minmax(320px, 48vh) 1fr;
       }
       .sidebar {
         border-right: none;
@@ -1050,7 +1537,7 @@ _HTML_PAGE = r"""<!DOCTYPE html>
             id="search-input"
             class="search-input"
             type="search"
-            placeholder="Search by query or run_id..."
+            placeholder="Search query, run_id, model, tool..."
             aria-label="Search traces"
           >
           <div class="filter-row">
@@ -1067,15 +1554,154 @@ _HTML_PAGE = r"""<!DOCTYPE html>
               <option value="single-pass">single-pass</option>
             </select>
           </div>
+          <div class="filter-toolbar">
+            <select id="sort-select" class="meta-select" aria-label="Sort traces">
+              <option value="created_desc">Sort: Newest</option>
+              <option value="created_asc">Sort: Oldest</option>
+              <option value="confidence_desc">Confidence: High → Low</option>
+              <option value="confidence_asc">Confidence: Low → High</option>
+              <option value="tokens_desc">Tokens: High → Low</option>
+              <option value="tokens_asc">Tokens: Low → High</option>
+              <option value="latency_desc">Latency: High → Low</option>
+              <option value="latency_asc">Latency: Low → High</option>
+              <option value="steps_desc">Steps: High → Low</option>
+              <option value="grounded_asc">Grounded: Low → High</option>
+            </select>
+            <button
+              id="toggle-metadata-filters"
+              type="button"
+              class="btn btn-compact btn-active"
+              aria-expanded="true"
+              aria-controls="metadata-filters-panel"
+            >
+              <span>Metadata</span>
+              <span id="active-filter-count" class="count-pill" hidden>0</span>
+            </button>
+            <button id="reset-filters-btn" type="button" class="btn btn-compact" disabled>Reset</button>
+          </div>
+          <div id="metadata-filters-panel" class="metadata-filters-panel" aria-label="Metadata filters">
+            <div class="meta-group">
+              <div class="meta-group-header">Confidence Level</div>
+              <select id="confidence-level-filter" class="meta-select" aria-label="Confidence level preset">
+                <option value="all">Any confidence</option>
+                <option value="high">High (≥ 0.80)</option>
+                <option value="medium">Medium (0.50–0.79)</option>
+                <option value="low">Low (&lt; 0.50)</option>
+                <option value="recorded">Recorded only</option>
+                <option value="missing">Missing (n/a)</option>
+              </select>
+              <div class="meta-range-row">
+                <span class="meta-range-label">Range (0–1)</span>
+                <input id="confidence-min" class="meta-input" type="number" min="0" max="1" step="0.05" placeholder="Min" aria-label="Minimum confidence">
+                <input id="confidence-max" class="meta-input" type="number" min="0" max="1" step="0.05" placeholder="Max" aria-label="Maximum confidence">
+              </div>
+            </div>
+
+            <div class="meta-group">
+              <div class="meta-group-header">Token Usage</div>
+              <div class="meta-select-row">
+                <select id="token-metric-filter" class="meta-select" aria-label="Token usage metric">
+                  <option value="total">Total tokens</option>
+                  <option value="input">Input tokens</option>
+                  <option value="output">Output tokens</option>
+                </select>
+                <select id="token-level-filter" class="meta-select" aria-label="Token usage preset">
+                  <option value="all">Any usage</option>
+                  <option value="zero">0 tok</option>
+                  <option value="low">Low (&lt; 2k)</option>
+                  <option value="medium">Medium (2k–10k)</option>
+                  <option value="high">High (&gt; 10k)</option>
+                </select>
+              </div>
+              <div class="meta-range-row">
+                <span class="meta-range-label">Range (tok)</span>
+                <input id="tokens-min" class="meta-input" type="number" min="0" step="500" placeholder="Min" aria-label="Minimum tokens">
+                <input id="tokens-max" class="meta-input" type="number" min="0" step="500" placeholder="Max" aria-label="Maximum tokens">
+              </div>
+            </div>
+
+            <div class="meta-group">
+              <div class="meta-group-header">Numeric Ranges</div>
+              <div class="meta-range-row">
+                <span class="meta-range-label">Latency (ms)</span>
+                <input id="latency-min" class="meta-input" type="number" min="0" step="500" placeholder="Min" aria-label="Minimum latency in ms">
+                <input id="latency-max" class="meta-input" type="number" min="0" step="500" placeholder="Max" aria-label="Maximum latency in ms">
+              </div>
+              <div class="meta-range-row">
+                <span class="meta-range-label">Grounded</span>
+                <input id="grounded-min" class="meta-input" type="number" min="0" max="1" step="0.05" placeholder="Min" aria-label="Minimum grounded ratio">
+                <input id="grounded-max" class="meta-input" type="number" min="0" max="1" step="0.05" placeholder="Max" aria-label="Maximum grounded ratio">
+              </div>
+              <div class="meta-range-row">
+                <span class="meta-range-label">Steps</span>
+                <input id="steps-min" class="meta-input" type="number" min="0" step="1" placeholder="Min" aria-label="Minimum steps">
+                <input id="steps-max" class="meta-input" type="number" min="0" step="1" placeholder="Max" aria-label="Maximum steps">
+              </div>
+            </div>
+
+            <div class="meta-group">
+              <div class="meta-group-header">Metadata &amp; Sources</div>
+              <div class="meta-select-row">
+                <select id="provider-filter" class="meta-select" aria-label="Filter by provider">
+                  <option value="all">All providers</option>
+                </select>
+                <select id="model-filter" class="meta-select" aria-label="Filter by model">
+                  <option value="all">All models</option>
+                </select>
+              </div>
+              <div class="meta-select-row">
+                <select id="tool-filter" class="meta-select" aria-label="Filter by tool used">
+                  <option value="all">All tools</option>
+                  <option value="none">No tools (0)</option>
+                </select>
+                <select id="origin-filter" class="meta-select" aria-label="Filter by source origin">
+                  <option value="all">All origins</option>
+                  <option value="db">db</option>
+                  <option value="sample">sample</option>
+                  <option value="db+sample">db+sample</option>
+                </select>
+              </div>
+              <select id="audit-filter" class="meta-select" aria-label="Filter by grounding audit status">
+                <option value="all">All grounding audits</option>
+                <option value="passed">Audit passed</option>
+                <option value="failed">Audit failed</option>
+                <option value="none">Not audited</option>
+                <option value="revised">Auto-revised</option>
+              </select>
+            </div>
+
+            <div class="meta-group">
+              <div class="meta-group-header">Flags</div>
+              <div class="filter-flags-grid">
+                <label class="checkbox-label">
+                  <input id="warnings-only" type="checkbox">
+                  <span>Warnings only</span>
+                </label>
+                <label class="checkbox-label">
+                  <input id="fallbacks-only" type="checkbox">
+                  <span>Fallbacks only</span>
+                </label>
+                <label class="checkbox-label">
+                  <input id="retries-only" type="checkbox">
+                  <span>Retries only</span>
+                </label>
+                <label class="checkbox-label">
+                  <input id="confidence-gate-only" type="checkbox">
+                  <span>Conf. gate triggered</span>
+                </label>
+                <label class="checkbox-label">
+                  <input id="out-of-scope-only" type="checkbox">
+                  <span>Out of scope</span>
+                </label>
+                <label class="checkbox-label">
+                  <input id="blocked-only" type="checkbox">
+                  <span>Security blocked</span>
+                </label>
+              </div>
+            </div>
+          </div>
+          <div id="active-filter-chips" class="active-chips" aria-label="Active filters"></div>
           <div class="filter-toggles">
-            <label class="checkbox-label">
-              <input id="warnings-only" type="checkbox">
-              <span>Warnings only</span>
-            </label>
-            <label class="checkbox-label">
-              <input id="fallbacks-only" type="checkbox">
-              <span>Fallbacks only</span>
-            </label>
             <span id="sidebar-count">0 shown</span>
           </div>
         </div>
@@ -1107,8 +1733,36 @@ _HTML_PAGE = r"""<!DOCTYPE html>
         searchInput: document.getElementById("search-input"),
         statusFilter: document.getElementById("status-filter"),
         modeFilter: document.getElementById("mode-filter"),
+        sortSelect: document.getElementById("sort-select"),
+        toggleMetaBtn: document.getElementById("toggle-metadata-filters"),
+        metaPanel: document.getElementById("metadata-filters-panel"),
+        activeFilterCount: document.getElementById("active-filter-count"),
+        resetFiltersBtn: document.getElementById("reset-filters-btn"),
+        activeFilterChips: document.getElementById("active-filter-chips"),
+        confidenceLevelFilter: document.getElementById("confidence-level-filter"),
+        confidenceMin: document.getElementById("confidence-min"),
+        confidenceMax: document.getElementById("confidence-max"),
+        tokenMetricFilter: document.getElementById("token-metric-filter"),
+        tokenLevelFilter: document.getElementById("token-level-filter"),
+        tokensMin: document.getElementById("tokens-min"),
+        tokensMax: document.getElementById("tokens-max"),
+        latencyMin: document.getElementById("latency-min"),
+        latencyMax: document.getElementById("latency-max"),
+        groundedMin: document.getElementById("grounded-min"),
+        groundedMax: document.getElementById("grounded-max"),
+        stepsMin: document.getElementById("steps-min"),
+        stepsMax: document.getElementById("steps-max"),
+        providerFilter: document.getElementById("provider-filter"),
+        modelFilter: document.getElementById("model-filter"),
+        toolFilter: document.getElementById("tool-filter"),
+        originFilter: document.getElementById("origin-filter"),
+        auditFilter: document.getElementById("audit-filter"),
         warningsOnly: document.getElementById("warnings-only"),
         fallbacksOnly: document.getElementById("fallbacks-only"),
+        retriesOnly: document.getElementById("retries-only"),
+        confidenceGateOnly: document.getElementById("confidence-gate-only"),
+        outOfScopeOnly: document.getElementById("out-of-scope-only"),
+        blockedOnly: document.getElementById("blocked-only"),
         sidebarCount: document.getElementById("sidebar-count"),
         runList: document.getElementById("run-list"),
         mainPane: document.getElementById("main-pane")
@@ -1190,6 +1844,274 @@ _HTML_PAGE = r"""<!DOCTYPE html>
         if (val >= 0.99) return "badge badge-ok";
         if (val >= 0.7) return "badge badge-warn";
         return "badge badge-err";
+      }
+
+      function confidenceBadgeClass(val) {
+        if (val === null || val === undefined || !Number.isFinite(Number(val))) return "badge badge-slate";
+        const num = Number(val);
+        if (num >= 0.8) return "badge badge-ok";
+        if (num >= 0.5) return "badge badge-warn";
+        return "badge badge-err";
+      }
+
+      function parseOptionalNumber(raw) {
+        if (raw === null || raw === undefined) return null;
+        const s = String(raw).trim();
+        if (!s) return null;
+        const num = Number(s);
+        return Number.isFinite(num) ? num : null;
+      }
+
+      function formatShortTokens(n) {
+        const num = Number(n);
+        if (!Number.isFinite(num) || num <= 0) return "0 tok";
+        if (num >= 1000) return (num / 1000).toFixed(1) + "k tok";
+        return Math.round(num) + " tok";
+      }
+
+      function getTokenMetricValue(item, metric) {
+        const inTok = Number(item && item.total_input_tokens) || 0;
+        const outTok = Number(item && item.total_output_tokens) || 0;
+        if (metric === "input") return inTok;
+        if (metric === "output") return outTok;
+        if (item && item.total_tokens !== undefined && item.total_tokens !== null && Number.isFinite(Number(item.total_tokens))) {
+          return Number(item.total_tokens);
+        }
+        return inTok + outTok;
+      }
+
+      function getOptionalConfidence(item) {
+        if (!item || item.final_confidence === null || item.final_confidence === undefined) return null;
+        const num = Number(item.final_confidence);
+        return Number.isFinite(num) ? num : null;
+      }
+
+      function createdAtMs(item) {
+        if (!item || !item.created_at) return 0;
+        const t = Date.parse(item.created_at);
+        return Number.isFinite(t) ? t : 0;
+      }
+
+      function populateDynamicFilterOptions(traces) {
+        const providers = new Set();
+        const models = new Set();
+        const tools = new Set();
+        for (const item of traces) {
+          if (item && item.provider) providers.add(String(item.provider));
+          if (item && item.model) models.add(String(item.model));
+          if (item && Array.isArray(item.models_used)) {
+            for (const m of item.models_used) {
+              if (m) models.add(String(m));
+            }
+          }
+          if (item && Array.isArray(item.tools_used)) {
+            for (const t of item.tools_used) {
+              if (t) tools.add(String(t));
+            }
+          }
+        }
+
+        function rebuildSelect(selectEl, fixedOptions, dynamicValues) {
+          const prev = selectEl.value;
+          selectEl.replaceChildren();
+          for (const optDef of fixedOptions) {
+            const opt = document.createElement("option");
+            opt.value = optDef.value;
+            opt.textContent = optDef.label;
+            selectEl.appendChild(opt);
+          }
+          const sorted = Array.from(dynamicValues).sort();
+          for (const val of sorted) {
+            const opt = document.createElement("option");
+            opt.value = val;
+            opt.textContent = val;
+            selectEl.appendChild(opt);
+          }
+          const validValues = new Set(Array.from(selectEl.options).map((o) => o.value));
+          selectEl.value = validValues.has(prev) ? prev : "all";
+        }
+
+        rebuildSelect(els.providerFilter, [{ value: "all", label: "All providers" }], providers);
+        rebuildSelect(els.modelFilter, [{ value: "all", label: "All models" }], models);
+        rebuildSelect(
+          els.toolFilter,
+          [
+            { value: "all", label: "All tools" },
+            { value: "none", label: "No tools (0)" }
+          ],
+          tools
+        );
+      }
+
+      function getActiveFilterDescriptors() {
+        const chips = [];
+        const q = els.searchInput.value.trim();
+        if (q) {
+          chips.push({ label: "Search: " + q, clear: function () { els.searchInput.value = ""; } });
+        }
+        if (els.statusFilter.value !== "all") {
+          chips.push({ label: "Status: " + els.statusFilter.value, clear: function () { els.statusFilter.value = "all"; } });
+        }
+        if (els.modeFilter.value !== "all") {
+          chips.push({ label: "Mode: " + els.modeFilter.value, clear: function () { els.modeFilter.value = "all"; } });
+        }
+        if (els.confidenceLevelFilter.value !== "all") {
+          chips.push({ label: "Conf: " + els.confidenceLevelFilter.value, clear: function () { els.confidenceLevelFilter.value = "all"; } });
+        }
+        const cMin = parseOptionalNumber(els.confidenceMin.value);
+        const cMax = parseOptionalNumber(els.confidenceMax.value);
+        if (cMin !== null || cMax !== null) {
+          chips.push({
+            label: "Conf: " + (cMin !== null ? cMin : "0") + "–" + (cMax !== null ? cMax : "1"),
+            clear: function () { els.confidenceMin.value = ""; els.confidenceMax.value = ""; }
+          });
+        }
+        const tokMetric = els.tokenMetricFilter.value;
+        const tokMetricLabel = tokMetric === "total" ? "Tok" : (tokMetric === "input" ? "InTok" : "OutTok");
+        if (els.tokenLevelFilter.value !== "all") {
+          chips.push({ label: tokMetricLabel + ": " + els.tokenLevelFilter.value, clear: function () { els.tokenLevelFilter.value = "all"; } });
+        }
+        const tMin = parseOptionalNumber(els.tokensMin.value);
+        const tMax = parseOptionalNumber(els.tokensMax.value);
+        if (tMin !== null || tMax !== null) {
+          chips.push({
+            label: tokMetricLabel + ": " + (tMin !== null ? tMin : "0") + "–" + (tMax !== null ? tMax : "∞"),
+            clear: function () { els.tokensMin.value = ""; els.tokensMax.value = ""; }
+          });
+        }
+        const lMin = parseOptionalNumber(els.latencyMin.value);
+        const lMax = parseOptionalNumber(els.latencyMax.value);
+        if (lMin !== null || lMax !== null) {
+          chips.push({
+            label: "Lat: " + (lMin !== null ? lMin : "0") + "–" + (lMax !== null ? lMax : "∞") + "ms",
+            clear: function () { els.latencyMin.value = ""; els.latencyMax.value = ""; }
+          });
+        }
+        const gMin = parseOptionalNumber(els.groundedMin.value);
+        const gMax = parseOptionalNumber(els.groundedMax.value);
+        if (gMin !== null || gMax !== null) {
+          chips.push({
+            label: "Grounded: " + (gMin !== null ? gMin : "0") + "–" + (gMax !== null ? gMax : "1"),
+            clear: function () { els.groundedMin.value = ""; els.groundedMax.value = ""; }
+          });
+        }
+        const sMin = parseOptionalNumber(els.stepsMin.value);
+        const sMax = parseOptionalNumber(els.stepsMax.value);
+        if (sMin !== null || sMax !== null) {
+          chips.push({
+            label: "Steps: " + (sMin !== null ? sMin : "0") + "–" + (sMax !== null ? sMax : "∞"),
+            clear: function () { els.stepsMin.value = ""; els.stepsMax.value = ""; }
+          });
+        }
+        if (els.providerFilter.value !== "all") {
+          chips.push({ label: "Provider: " + els.providerFilter.value, clear: function () { els.providerFilter.value = "all"; } });
+        }
+        if (els.modelFilter.value !== "all") {
+          chips.push({ label: "Model: " + els.modelFilter.value, clear: function () { els.modelFilter.value = "all"; } });
+        }
+        if (els.toolFilter.value !== "all") {
+          chips.push({ label: "Tool: " + els.toolFilter.value, clear: function () { els.toolFilter.value = "all"; } });
+        }
+        if (els.originFilter.value !== "all") {
+          chips.push({ label: "Origin: " + els.originFilter.value, clear: function () { els.originFilter.value = "all"; } });
+        }
+        if (els.auditFilter.value !== "all") {
+          chips.push({ label: "Audit: " + els.auditFilter.value, clear: function () { els.auditFilter.value = "all"; } });
+        }
+        if (els.warningsOnly.checked) {
+          chips.push({ label: "Warnings", clear: function () { els.warningsOnly.checked = false; } });
+        }
+        if (els.fallbacksOnly.checked) {
+          chips.push({ label: "Fallbacks", clear: function () { els.fallbacksOnly.checked = false; } });
+        }
+        if (els.retriesOnly.checked) {
+          chips.push({ label: "Retries", clear: function () { els.retriesOnly.checked = false; } });
+        }
+        if (els.confidenceGateOnly.checked) {
+          chips.push({ label: "Conf. gate", clear: function () { els.confidenceGateOnly.checked = false; } });
+        }
+        if (els.outOfScopeOnly.checked) {
+          chips.push({ label: "Out of scope", clear: function () { els.outOfScopeOnly.checked = false; } });
+        }
+        if (els.blockedOnly.checked) {
+          chips.push({ label: "Blocked", clear: function () { els.blockedOnly.checked = false; } });
+        }
+        return chips;
+      }
+
+      function resetAllFilters() {
+        els.searchInput.value = "";
+        els.statusFilter.value = "all";
+        els.modeFilter.value = "all";
+        els.sortSelect.value = "created_desc";
+        els.confidenceLevelFilter.value = "all";
+        els.confidenceMin.value = "";
+        els.confidenceMax.value = "";
+        els.tokenMetricFilter.value = "total";
+        els.tokenLevelFilter.value = "all";
+        els.tokensMin.value = "";
+        els.tokensMax.value = "";
+        els.latencyMin.value = "";
+        els.latencyMax.value = "";
+        els.groundedMin.value = "";
+        els.groundedMax.value = "";
+        els.stepsMin.value = "";
+        els.stepsMax.value = "";
+        els.providerFilter.value = "all";
+        els.modelFilter.value = "all";
+        els.toolFilter.value = "all";
+        els.originFilter.value = "all";
+        els.auditFilter.value = "all";
+        els.warningsOnly.checked = false;
+        els.fallbacksOnly.checked = false;
+        els.retriesOnly.checked = false;
+        els.confidenceGateOnly.checked = false;
+        els.outOfScopeOnly.checked = false;
+        els.blockedOnly.checked = false;
+        renderSidebar();
+      }
+
+      function compareTraces(a, b, sortVal, tokenMetric) {
+        if (sortVal === "created_asc") {
+          return createdAtMs(a) - createdAtMs(b);
+        }
+        if (sortVal === "confidence_desc" || sortVal === "confidence_asc") {
+          const ca = getOptionalConfidence(a);
+          const cb = getOptionalConfidence(b);
+          if (ca === null && cb !== null) return 1;
+          if (ca !== null && cb === null) return -1;
+          if (ca !== null && cb !== null && ca !== cb) {
+            return sortVal === "confidence_desc" ? (cb - ca) : (ca - cb);
+          }
+          return createdAtMs(b) - createdAtMs(a);
+        }
+        if (sortVal === "tokens_desc" || sortVal === "tokens_asc") {
+          const ta = getTokenMetricValue(a, tokenMetric);
+          const tb = getTokenMetricValue(b, tokenMetric);
+          if (ta !== tb) return sortVal === "tokens_desc" ? (tb - ta) : (ta - tb);
+          return createdAtMs(b) - createdAtMs(a);
+        }
+        if (sortVal === "latency_desc" || sortVal === "latency_asc") {
+          const la = Number(a.total_latency_ms) || 0;
+          const lb = Number(b.total_latency_ms) || 0;
+          if (la !== lb) return sortVal === "latency_desc" ? (lb - la) : (la - lb);
+          return createdAtMs(b) - createdAtMs(a);
+        }
+        if (sortVal === "steps_desc") {
+          const sa = Number(a.step_count) || 0;
+          const sb = Number(b.step_count) || 0;
+          if (sa !== sb) return sb - sa;
+          return createdAtMs(b) - createdAtMs(a);
+        }
+        if (sortVal === "grounded_asc") {
+          const ga = Number(a.grounded_ratio);
+          const gb = Number(b.grounded_ratio);
+          const va = Number.isFinite(ga) ? ga : 1.0;
+          const vb = Number.isFinite(gb) ? gb : 1.0;
+          if (va !== vb) return va - vb;
+          return createdAtMs(b) - createdAtMs(a);
+        }
+        return createdAtMs(b) - createdAtMs(a);
       }
 
       function normalizeUrlKey(url) {
@@ -1354,20 +2276,141 @@ _HTML_PAGE = r"""<!DOCTYPE html>
         const q = els.searchInput.value.trim().toLowerCase();
         const statusVal = els.statusFilter.value;
         const modeVal = els.modeFilter.value;
+        const sortVal = els.sortSelect.value;
+        const confLevel = els.confidenceLevelFilter.value;
+        const confMin = parseOptionalNumber(els.confidenceMin.value);
+        const confMax = parseOptionalNumber(els.confidenceMax.value);
+        const tokMetric = els.tokenMetricFilter.value;
+        const tokLevel = els.tokenLevelFilter.value;
+        const tokMin = parseOptionalNumber(els.tokensMin.value);
+        const tokMax = parseOptionalNumber(els.tokensMax.value);
+        const latMin = parseOptionalNumber(els.latencyMin.value);
+        const latMax = parseOptionalNumber(els.latencyMax.value);
+        const groundMin = parseOptionalNumber(els.groundedMin.value);
+        const groundMax = parseOptionalNumber(els.groundedMax.value);
+        const stepsMin = parseOptionalNumber(els.stepsMin.value);
+        const stepsMax = parseOptionalNumber(els.stepsMax.value);
+        const providerVal = els.providerFilter.value;
+        const modelVal = els.modelFilter.value;
+        const toolVal = els.toolFilter.value;
+        const originVal = els.originFilter.value;
+        const auditVal = els.auditFilter.value;
         const warnOnly = els.warningsOnly.checked;
         const fbOnly = els.fallbacksOnly.checked;
+        const retriesOnly = els.retriesOnly.checked;
+        const gateOnly = els.confidenceGateOnly.checked;
+        const oosOnly = els.outOfScopeOnly.checked;
+        const blockedOnly = els.blockedOnly.checked;
 
         const filtered = state.allTraces.filter((item) => {
           if (statusVal !== "all" && item.status !== statusVal) return false;
           if (modeVal !== "all" && item.mode !== modeVal) return false;
+          if (providerVal !== "all" && item.provider !== providerVal) return false;
+          if (modelVal !== "all") {
+            const modelsUsed = Array.isArray(item.models_used) ? item.models_used : [];
+            if (item.model !== modelVal && !modelsUsed.includes(modelVal)) return false;
+          }
+          if (toolVal !== "all") {
+            const toolsUsed = Array.isArray(item.tools_used) ? item.tools_used : [];
+            if (toolVal === "none") {
+              if (toolsUsed.length !== 0) return false;
+            } else if (!toolsUsed.includes(toolVal)) {
+              return false;
+            }
+          }
+          if (originVal !== "all" && (item.source_origin || "db") !== originVal) return false;
+          if (auditVal !== "all") {
+            const aStatus = item.grounding_audit_status || "none";
+            if (auditVal === "revised") {
+              if (!item.grounding_revised) return false;
+            } else if (aStatus !== auditVal) {
+              return false;
+            }
+          }
+
+          const conf = getOptionalConfidence(item);
+          if (confLevel !== "all") {
+            if (confLevel === "high" && !(conf !== null && conf >= 0.8)) return false;
+            if (confLevel === "medium" && !(conf !== null && conf >= 0.5 && conf < 0.8)) return false;
+            if (confLevel === "low" && !(conf !== null && conf < 0.5)) return false;
+            if (confLevel === "recorded" && conf === null) return false;
+            if (confLevel === "missing" && conf !== null) return false;
+          }
+          if (confMin !== null && (conf === null || conf < confMin)) return false;
+          if (confMax !== null && (conf === null || conf > confMax)) return false;
+
+          const tok = getTokenMetricValue(item, tokMetric);
+          if (tokLevel !== "all") {
+            if (tokLevel === "zero" && tok !== 0) return false;
+            if (tokLevel === "low" && !(tok > 0 && tok < 2000)) return false;
+            if (tokLevel === "medium" && !(tok >= 2000 && tok <= 10000)) return false;
+            if (tokLevel === "high" && !(tok > 10000)) return false;
+          }
+          if (tokMin !== null && tok < tokMin) return false;
+          if (tokMax !== null && tok > tokMax) return false;
+
+          const lat = Number(item.total_latency_ms) || 0;
+          if (latMin !== null && lat < latMin) return false;
+          if (latMax !== null && lat > latMax) return false;
+
+          const gRatioRaw = Number(item.grounded_ratio);
+          const gRatio = Number.isFinite(gRatioRaw) ? gRatioRaw : 1.0;
+          if (groundMin !== null && gRatio < groundMin) return false;
+          if (groundMax !== null && gRatio > groundMax) return false;
+
+          const stCount = Number(item.step_count) || 0;
+          if (stepsMin !== null && stCount < stepsMin) return false;
+          if (stepsMax !== null && stCount > stepsMax) return false;
+
           if (warnOnly && !(Number(item.security_warning_count) > 0 || item.blocked_by_security_guard)) return false;
           if (fbOnly && !(Array.isArray(item.fallbacks_used) && item.fallbacks_used.length > 0)) return false;
+          if (retriesOnly && !(Number(item.retries_total) > 0)) return false;
+          if (gateOnly && !(Number(item.confidence_gate_triggers) > 0)) return false;
+          if (oosOnly && !item.out_of_scope) return false;
+          if (blockedOnly && !item.blocked_by_security_guard) return false;
+
           if (q) {
-            const hay = (String(item.run_id || "") + " " + String(item.query || "")).toLowerCase();
+            const modelsUsed = Array.isArray(item.models_used) ? item.models_used.join(" ") : "";
+            const toolsUsed = Array.isArray(item.tools_used) ? item.tools_used.join(" ") : "";
+            const hay = (
+              String(item.run_id || "") + " " +
+              String(item.query || "") + " " +
+              String(item.provider || "") + " " +
+              String(item.model || "") + " " +
+              modelsUsed + " " +
+              toolsUsed
+            ).toLowerCase();
             if (!hay.includes(q)) return false;
           }
           return true;
         });
+
+        filtered.sort(function (a, b) {
+          return compareTraces(a, b, sortVal, tokMetric);
+        });
+
+        const activeChips = getActiveFilterDescriptors();
+        els.activeFilterChips.replaceChildren();
+        for (const chipDef of activeChips) {
+          const chipBtn = document.createElement("button");
+          chipBtn.type = "button";
+          chipBtn.className = "filter-chip";
+          chipBtn.title = "Click to remove filter";
+          chipBtn.textContent = chipDef.label + " ×";
+          chipBtn.addEventListener("click", function () {
+            chipDef.clear();
+            renderSidebar();
+          });
+          els.activeFilterChips.appendChild(chipBtn);
+        }
+        if (activeChips.length > 0) {
+          els.activeFilterCount.hidden = false;
+          els.activeFilterCount.textContent = String(activeChips.length);
+        } else {
+          els.activeFilterCount.hidden = true;
+          els.activeFilterCount.textContent = "0";
+        }
+        els.resetFiltersBtn.disabled = activeChips.length === 0 && sortVal === "created_desc";
 
         els.sidebarCount.textContent = filtered.length + " / " + state.allTraces.length + " shown";
         els.runList.replaceChildren();
@@ -1395,19 +2438,54 @@ _HTML_PAGE = r"""<!DOCTYPE html>
 
           btn.appendChild(el("div", "run-query", item.query || "(empty query)"));
 
+          const toolsLabel = Array.isArray(item.tools_used) && item.tools_used.length > 0
+            ? item.tools_used.join(", ")
+            : "no tools";
+          const metaLineText = (item.model || item.provider || "n/a") + " · " + toolsLabel;
+          const metaLine = el("div", "run-item-meta", metaLineText);
+          metaLine.title = metaLineText;
+          btn.appendChild(metaLine);
+
           const badges = el("div", "run-item-badges");
           badges.appendChild(el("span", "badge badge-info", item.mode || "unknown"));
           badges.appendChild(el("span", "badge badge-slate", String(item.step_count || 0) + " steps"));
           const ratioPct = Math.round((Number(item.grounded_ratio) || 0) * 100);
           badges.appendChild(el("span", groundedBadgeClass(item.grounded_ratio), ratioPct + "% grounded"));
+
+          const confVal = getOptionalConfidence(item);
+          badges.appendChild(
+            el("span", confidenceBadgeClass(confVal), confVal !== null ? ("Conf " + confVal.toFixed(2)) : "Conf n/a")
+          );
+
+          const inTok = Number(item.total_input_tokens) || 0;
+          const outTok = Number(item.total_output_tokens) || 0;
+          const totTok = getTokenMetricValue(item, "total");
+          const tokBadge = el("span", "badge badge-slate", formatShortTokens(totTok));
+          tokBadge.title = "In: " + inTok.toLocaleString() + " | Out: " + outTok.toLocaleString() + " | Total: " + totTok.toLocaleString();
+          badges.appendChild(tokBadge);
+
           badges.appendChild(el("span", "badge badge-slate", formatShortLatency(item.total_latency_ms)));
 
+          if (Number(item.confidence_gate_triggers) > 0) {
+            badges.appendChild(el("span", "badge badge-purple", "Gate x" + item.confidence_gate_triggers));
+          }
+          if (Number(item.retries_total) > 0) {
+            badges.appendChild(el("span", "badge badge-warn", "Retries x" + item.retries_total));
+          }
+          if (Array.isArray(item.fallbacks_used) && item.fallbacks_used.length > 0) {
+            badges.appendChild(el("span", "badge badge-warn", "Fallback x" + item.fallbacks_used.length));
+          }
           if (Number(item.security_warning_count) > 0 || item.blocked_by_security_guard) {
             const wCount = Number(item.security_warning_count) || 1;
             badges.appendChild(el("span", "badge badge-err", "Warning (" + wCount + ")"));
           }
-          if (Array.isArray(item.fallbacks_used) && item.fallbacks_used.length > 0) {
-            badges.appendChild(el("span", "badge badge-warn", "Fallback x" + item.fallbacks_used.length));
+          if (item.grounding_audit_status === "passed") {
+            badges.appendChild(el("span", "badge badge-ok", "Audit Pass"));
+          } else if (item.grounding_audit_status === "failed") {
+            badges.appendChild(el("span", "badge badge-err", "Audit Fail"));
+          }
+          if (item.grounding_revised) {
+            badges.appendChild(el("span", "badge badge-info", "Revised"));
           }
           btn.appendChild(badges);
 
@@ -1689,6 +2767,26 @@ _HTML_PAGE = r"""<!DOCTYPE html>
           el("div", "metric-sub", fallbacksUsed.length ? fallbacksUsed.join(", ") : "All primary calls healthy")
         );
         metricsGrid.appendChild(mRel);
+
+        // 7. Grounding Audit (conditional)
+        if (metadata.grounding_audit && typeof metadata.grounding_audit === "object") {
+          const ga = metadata.grounding_audit;
+          const mAudit = el("div", "metric-box");
+          mAudit.appendChild(el("div", "metric-label", "Grounding Audit"));
+          const passed = Boolean(ga.passed);
+          mAudit.appendChild(
+            el("div", "metric-value", (passed ? "PASSED" : "FAILED") + (metadata.grounding_revised ? " (Auto-revised)" : ""))
+          );
+          const sup = Number(ga.supported_claims) || 0;
+          const tot = Number(ga.total_claims) || 0;
+          const sRatio = ga.support_ratio !== undefined && ga.support_ratio !== null
+            ? Number(ga.support_ratio).toFixed(2)
+            : "n/a";
+          mAudit.appendChild(
+            el("div", "metric-sub", "Claims: " + sup + "/" + tot + " supported | Ratio: " + sRatio)
+          );
+          metricsGrid.appendChild(mAudit);
+        }
 
         overviewCard.appendChild(metricsGrid);
         els.mainPane.appendChild(overviewCard);
@@ -2018,6 +3116,7 @@ _HTML_PAGE = r"""<!DOCTYPE html>
           }
           const traces = await tracesResp.json();
           state.allTraces = Array.isArray(traces) ? traces : [];
+          populateDynamicFilterOptions(state.allTraces);
           renderSidebar();
 
           if (state.allTraces.length > 0) {
@@ -2040,8 +3139,76 @@ _HTML_PAGE = r"""<!DOCTYPE html>
       els.searchInput.addEventListener("input", renderSidebar);
       els.statusFilter.addEventListener("change", renderSidebar);
       els.modeFilter.addEventListener("change", renderSidebar);
+      els.sortSelect.addEventListener("change", renderSidebar);
+      els.toggleMetaBtn.addEventListener("click", function () {
+        const isHidden = !els.metaPanel.hidden;
+        els.metaPanel.hidden = isHidden;
+        els.toggleMetaBtn.setAttribute("aria-expanded", String(!isHidden));
+        els.toggleMetaBtn.classList.toggle("btn-active", !isHidden);
+      });
+      els.resetFiltersBtn.addEventListener("click", resetAllFilters);
+
+      els.confidenceLevelFilter.addEventListener("change", function () {
+        if (els.confidenceLevelFilter.value !== "all") {
+          els.confidenceMin.value = "";
+          els.confidenceMax.value = "";
+        }
+        renderSidebar();
+      });
+      els.confidenceMin.addEventListener("input", function () {
+        if (els.confidenceMin.value.trim() !== "") {
+          els.confidenceLevelFilter.value = "all";
+        }
+        renderSidebar();
+      });
+      els.confidenceMax.addEventListener("input", function () {
+        if (els.confidenceMax.value.trim() !== "") {
+          els.confidenceLevelFilter.value = "all";
+        }
+        renderSidebar();
+      });
+
+      els.tokenMetricFilter.addEventListener("change", renderSidebar);
+      els.tokenLevelFilter.addEventListener("change", function () {
+        if (els.tokenLevelFilter.value !== "all") {
+          els.tokensMin.value = "";
+          els.tokensMax.value = "";
+        }
+        renderSidebar();
+      });
+      els.tokensMin.addEventListener("input", function () {
+        if (els.tokensMin.value.trim() !== "") {
+          els.tokenLevelFilter.value = "all";
+        }
+        renderSidebar();
+      });
+      els.tokensMax.addEventListener("input", function () {
+        if (els.tokensMax.value.trim() !== "") {
+          els.tokenLevelFilter.value = "all";
+        }
+        renderSidebar();
+      });
+
+      els.latencyMin.addEventListener("input", renderSidebar);
+      els.latencyMax.addEventListener("input", renderSidebar);
+      els.groundedMin.addEventListener("input", renderSidebar);
+      els.groundedMax.addEventListener("input", renderSidebar);
+      els.stepsMin.addEventListener("input", renderSidebar);
+      els.stepsMax.addEventListener("input", renderSidebar);
+
+      els.providerFilter.addEventListener("change", renderSidebar);
+      els.modelFilter.addEventListener("change", renderSidebar);
+      els.toolFilter.addEventListener("change", renderSidebar);
+      els.originFilter.addEventListener("change", renderSidebar);
+      els.auditFilter.addEventListener("change", renderSidebar);
+
       els.warningsOnly.addEventListener("change", renderSidebar);
       els.fallbacksOnly.addEventListener("change", renderSidebar);
+      els.retriesOnly.addEventListener("change", renderSidebar);
+      els.confidenceGateOnly.addEventListener("change", renderSidebar);
+      els.outOfScopeOnly.addEventListener("change", renderSidebar);
+      els.blockedOnly.addEventListener("change", renderSidebar);
+
       els.refreshBtn.addEventListener("click", function () {
         loadTraces(true);
       });
@@ -2056,7 +3223,7 @@ _HTML_PAGE = r"""<!DOCTYPE html>
 
 class _TraceUIHTTPServer(ThreadingHTTPServer):
     daemon_threads = True
-    allow_reuse_address = True
+    allow_reuse_address = sys.platform != "win32"
 
     def __init__(
         self,
@@ -2118,7 +3285,13 @@ class _TraceUIRequestHandler(BaseHTTPRequestHandler):
             return
 
         if path == "/api/traces":
-            self._send_json(HTTPStatus.OK, self.server.repository.list_traces())
+            params = parse_qs(parsed.query, keep_blank_values=False)
+            try:
+                traces = self.server.repository.list_traces(params or None)
+            except ValueError as exc:
+                self._send_json(HTTPStatus.BAD_REQUEST, {"error": str(exc)})
+                return
+            self._send_json(HTTPStatus.OK, traces)
             return
 
         if path.startswith("/api/traces/"):

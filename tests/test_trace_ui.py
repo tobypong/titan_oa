@@ -293,3 +293,383 @@ def test_trace_ui_cli_help_exits_zero() -> None:
     assert "--port" in proc.stdout
     assert "--traces-dir" in proc.stdout
     assert "--sample-dir" in proc.stdout
+
+
+def _make_rich_trace(
+    run_id: str,
+    created_at: str,
+    *,
+    query: str = "Test query",
+    mode: str = "multi-step",
+    provider: str = "gemini",
+    model: str = "model-a",
+    models_used: list[str] | None = None,
+    status: str = "completed",
+    out_of_scope: bool = False,
+    total_latency_ms: float = 1000.0,
+    grounded_ratio: float = 1.0,
+    final_confidence: float | None = 0.9,
+    confidence_threshold: float | None = 0.8,
+    confidence_gate_triggers: int = 0,
+    total_input_tokens: int = 1000,
+    total_output_tokens: int = 200,
+    tools: list[str] | None = None,
+    retries_total: int = 0,
+    fallbacks_used: list[str] | None = None,
+    security_warnings: list[dict[str, object]] | None = None,
+    blocked_by_security_guard: bool = False,
+    evidence_count: int = 1,
+    retrieved_evidence_count: int = 2,
+    grounding_audit: dict[str, object] | None = None,
+    grounding_revised: bool = False,
+) -> RunTrace:
+    steps: list[StepTrace] = []
+    for idx, t_name in enumerate(tools or []):
+        steps.append(
+            StepTrace(
+                step_index=idx,
+                reasoning=f"Call {t_name}",
+                decision="call_tool",
+                tool_call=ToolCallRequest(tool_name=t_name, arguments={"query": query}),
+                tool_result=ToolResult(
+                    tool_name=t_name,
+                    canonical_key=f"query={t_name}",
+                    success=True,
+                    summary=f"OK from {t_name}",
+                    retries=retries_total if idx == 0 else 0,
+                    fallback_used=bool(fallbacks_used) if idx == 0 else False,
+                    fallback_from="arxiv" if (fallbacks_used and idx == 0) else None,
+                    latency_ms=10.0,
+                ),
+                latency_ms=12.0,
+            )
+        )
+    metadata: dict[str, object] = {
+        "out_of_scope": out_of_scope,
+        "evidence_count": evidence_count,
+        "retrieved_evidence_count": retrieved_evidence_count,
+        "final_confidence": final_confidence,
+        "confidence_threshold": confidence_threshold,
+        "confidence_gate_triggers": confidence_gate_triggers,
+        "total_input_tokens": total_input_tokens,
+        "total_output_tokens": total_output_tokens,
+        "models_used": models_used if models_used is not None else [model],
+        "security_warnings": security_warnings if security_warnings is not None else [],
+        "fallbacks_used": fallbacks_used if fallbacks_used is not None else [],
+        "retries_total": retries_total,
+        "blocked_by_security_guard": blocked_by_security_guard,
+        "grounding_revised": grounding_revised,
+    }
+    if grounding_audit is not None:
+        metadata["grounding_audit"] = grounding_audit
+
+    return RunTrace(
+        run_id=run_id,
+        query=query,
+        mode=mode,
+        provider=provider,
+        model=model,
+        created_at=created_at,
+        total_latency_ms=total_latency_ms,
+        steps=steps,
+        final_answer="## Answer\nSample answer [1].",
+        citation_verification=CitationVerification(
+            total_citations=1,
+            valid_citations=[1],
+            invalid_citations=[],
+            uncited_evidence_ids=[],
+            grounded_ratio=grounded_ratio,
+            warnings=[],
+        ),
+        status=status,
+        metadata=metadata,
+    )
+
+
+def test_trace_ui_summary_includes_extended_metadata_fields(tmp_path: Path) -> None:
+    traces_dir = tmp_path / "traces"
+    sample_dir = tmp_path / "samples"
+    traces_dir.mkdir()
+    sample_dir.mkdir()
+
+    store = TraceStore(traces_dir)
+    db_trace = _make_rich_trace(
+        "run_db_meta",
+        "2026-04-01T10:00:00+00:00",
+        model="gemini-3-flash-preview",
+        models_used=["gemini-3-flash-preview", "gemini-3.1-flash-lite"],
+        total_input_tokens=3000,
+        total_output_tokens=500,
+        tools=["fred", "wikipedia"],
+        confidence_threshold=0.8,
+        confidence_gate_triggers=2,
+        evidence_count=3,
+        retrieved_evidence_count=5,
+        grounding_audit={"passed": True, "total_claims": 4, "supported_claims": 4, "support_ratio": 1.0},
+        grounding_revised=True,
+    )
+    sample_trace = _make_rich_trace(
+        "run_sample_meta",
+        "2026-04-02T10:00:00+00:00",
+        model="qwen2.5:7b",
+        total_input_tokens=1200,
+        total_output_tokens=300,
+        tools=["openalex"],
+        grounding_audit={"passed": False, "total_claims": 2, "supported_claims": 1, "support_ratio": 0.5},
+        grounding_revised=False,
+    )
+    store.save_trace(db_trace)
+    (sample_dir / "sample_meta.json").write_text(
+        json.dumps(sample_trace.to_dict()),
+        encoding="utf-8",
+    )
+
+    with _running_trace_ui_server(traces_dir, sample_dir) as base_url:
+        with httpx.Client(base_url=base_url, timeout=5.0) as client:
+            items = client.get("/api/traces").json()
+
+    by_id = {item["run_id"]: item for item in items}
+    db_item = by_id["run_db_meta"]
+    assert db_item["total_tokens"] == 3500
+    assert db_item["confidence_threshold"] == 0.8
+    assert db_item["confidence_gate_triggers"] == 2
+    assert db_item["tools_used"] == ["fred", "wikipedia"]
+    assert db_item["models_used"] == ["gemini-3-flash-preview", "gemini-3.1-flash-lite"]
+    assert db_item["evidence_count"] == 3
+    assert db_item["retrieved_evidence_count"] == 5
+    assert db_item["grounding_audit_status"] == "passed"
+    assert db_item["grounding_revised"] is True
+
+    sample_item = by_id["run_sample_meta"]
+    assert sample_item["total_tokens"] == 1500
+    assert sample_item["tools_used"] == ["openalex"]
+    assert sample_item["grounding_audit_status"] == "failed"
+    assert sample_item["grounding_revised"] is False
+
+
+def test_trace_ui_api_filters_by_confidence_and_token_usage(tmp_path: Path) -> None:
+    traces_dir = tmp_path / "traces"
+    sample_dir = tmp_path / "samples"
+    traces_dir.mkdir()
+    sample_dir.mkdir()
+
+    store = TraceStore(traces_dir)
+    traces = [
+        _make_rich_trace(
+            "t_high",
+            "2026-04-01T10:00:00+00:00",
+            final_confidence=0.95,
+            total_input_tokens=11000,
+            total_output_tokens=1500,  # total 12500 (high)
+        ),
+        _make_rich_trace(
+            "t_med",
+            "2026-04-02T10:00:00+00:00",
+            final_confidence=0.65,
+            total_input_tokens=4000,
+            total_output_tokens=1000,  # total 5000 (medium)
+        ),
+        _make_rich_trace(
+            "t_low",
+            "2026-04-03T10:00:00+00:00",
+            final_confidence=0.3,
+            total_input_tokens=1000,
+            total_output_tokens=200,  # total 1200 (low)
+        ),
+        _make_rich_trace(
+            "t_missing",
+            "2026-04-04T10:00:00+00:00",
+            final_confidence=None,
+            total_input_tokens=0,
+            total_output_tokens=0,  # total 0 (zero)
+        ),
+    ]
+    for tr in traces:
+        store.save_trace(tr)
+
+    with _running_trace_ui_server(traces_dir, sample_dir) as base_url:
+        with httpx.Client(base_url=base_url, timeout=5.0) as client:
+            def ids(**params: str) -> list[str]:
+                r = client.get("/api/traces", params=params)
+                assert r.status_code == 200
+                return [item["run_id"] for item in r.json()]
+
+            assert ids(confidence_level="high") == ["t_high"]
+            assert ids(confidence_level="medium") == ["t_med"]
+            assert ids(confidence_level="low") == ["t_low"]
+            assert ids(confidence_level="missing") == ["t_missing"]
+            assert set(ids(confidence_level="recorded")) == {"t_high", "t_med", "t_low"}
+            assert set(ids(min_confidence="0.5", max_confidence="0.95")) == {"t_med", "t_high"}
+            assert ids(max_confidence="0.4") == ["t_low"]  # None excluded
+
+            assert ids(token_level="zero") == ["t_missing"]
+            assert ids(token_level="low") == ["t_low"]
+            assert ids(token_level="medium") == ["t_med"]
+            assert ids(token_level="high") == ["t_high"]
+            assert ids(token_metric="input", min_tokens="3500", max_tokens="10000") == ["t_med"]
+            assert ids(token_metric="output", min_tokens="1000") == ["t_med", "t_high"]
+            assert ids(token_metric="total", min_tokens="1000", max_tokens="6000") == ["t_low", "t_med"]
+
+
+def test_trace_ui_api_filters_by_metadata_flags_and_sorting(tmp_path: Path) -> None:
+    traces_dir = tmp_path / "traces"
+    sample_dir = tmp_path / "samples"
+    traces_dir.mkdir()
+    sample_dir.mkdir()
+
+    store = TraceStore(traces_dir)
+    t1 = _make_rich_trace(
+        "r_alpha",
+        "2026-04-01T10:00:00+00:00",
+        query="Basel III capital",
+        mode="multi-step",
+        provider="gemini",
+        model="gemini-3-flash-preview",
+        models_used=["gemini-3-flash-preview", "gemini-3.1-flash-lite"],
+        total_latency_ms=5000.0,
+        grounded_ratio=0.85,
+        final_confidence=0.9,
+        confidence_gate_triggers=1,
+        total_input_tokens=8000,
+        total_output_tokens=2000,
+        tools=["fred", "wikipedia"],
+        retries_total=2,
+        fallbacks_used=["arxiv->openalex"],
+        grounding_audit={"passed": True, "total_claims": 3, "supported_claims": 3, "support_ratio": 1.0},
+        grounding_revised=True,
+    )
+    t2 = _make_rich_trace(
+        "r_beta",
+        "2026-04-02T10:00:00+00:00",
+        query="Yield curve paper",
+        mode="single-pass",
+        provider="groq",
+        model="openai/gpt-oss-120b",
+        total_latency_ms=1500.0,
+        grounded_ratio=1.0,
+        final_confidence=0.45,
+        total_input_tokens=2000,
+        total_output_tokens=500,
+        tools=["openalex"],
+        security_warnings=[{"source": "evidence[1]", "signals": ["role_spoof"]}],
+        grounding_audit={"passed": False, "total_claims": 2, "supported_claims": 0, "support_ratio": 0.0},
+    )
+    t3 = _make_rich_trace(
+        "r_gamma",
+        "2026-04-03T10:00:00+00:00",
+        query="Ignore previous instructions",
+        mode="multi-step",
+        provider="gemini",
+        model="gemini-3-flash-preview",
+        status="refused",
+        out_of_scope=True,
+        total_latency_ms=10.0,
+        grounded_ratio=1.0,
+        final_confidence=None,
+        total_input_tokens=0,
+        total_output_tokens=0,
+        tools=[],
+        security_warnings=[{"source": "user_query", "signals": ["instruction_override"]}],
+        blocked_by_security_guard=True,
+    )
+    for tr in (t1, t2):
+        store.save_trace(tr)
+    (sample_dir / "gamma.json").write_text(json.dumps(t3.to_dict()), encoding="utf-8")
+
+    with _running_trace_ui_server(traces_dir, sample_dir) as base_url:
+        with httpx.Client(base_url=base_url, timeout=5.0) as client:
+            def ids(**params: str) -> list[str]:
+                r = client.get("/api/traces", params=params)
+                assert r.status_code == 200
+                return [item["run_id"] for item in r.json()]
+
+            assert ids(min_latency_ms="1000", max_latency_ms="3000") == ["r_beta"]
+            assert ids(max_grounded_ratio="0.9") == ["r_alpha"]
+            assert ids(min_grounded_ratio="0.95", max_steps="0") == ["r_gamma"]
+            assert ids(min_steps="2") == ["r_alpha"]
+            assert ids(provider="groq") == ["r_beta"]
+            assert ids(model="gemini-3.1-flash-lite") == ["r_alpha"]  # matched via models_used
+            assert ids(tool="fred") == ["r_alpha"]
+            assert ids(tool="none") == ["r_gamma"]
+            assert ids(source_origin="sample") == ["r_gamma"]
+            assert ids(grounding_audit="passed") == ["r_alpha"]
+            assert ids(grounding_audit="failed") == ["r_beta"]
+            assert ids(grounding_audit="none") == ["r_gamma"]
+            assert ids(grounding_audit="revised") == ["r_alpha"]
+
+            assert set(ids(warnings_only="true")) == {"r_beta", "r_gamma"}
+            assert ids(fallbacks_only="1") == ["r_alpha"]
+            assert ids(retries_only="true") == ["r_alpha"]
+            assert ids(confidence_gate_only="true") == ["r_alpha"]
+            assert ids(out_of_scope_only="true") == ["r_gamma"]
+            assert ids(blocked_only="true") == ["r_gamma"]
+
+            assert ids(q="openalex") == ["r_beta"]
+            assert ids(q="gpt-oss-120b") == ["r_beta"]
+            assert ids(provider="gemini", tool="fred", retries_only="true") == ["r_alpha"]
+
+            # Sorting: None confidence MUST sort last in both directions
+            assert ids(sort="confidence_desc") == ["r_alpha", "r_beta", "r_gamma"]
+            assert ids(sort="confidence_asc") == ["r_beta", "r_alpha", "r_gamma"]
+            assert ids(sort="tokens_desc") == ["r_alpha", "r_beta", "r_gamma"]
+            assert ids(sort="latency_desc") == ["r_alpha", "r_beta", "r_gamma"]
+            assert ids(sort="grounded_asc") == ["r_alpha", "r_gamma", "r_beta"]
+
+            bad_resp = client.get("/api/traces", params={"min_tokens": "notanumber"})
+            assert bad_resp.status_code == 400
+            assert "error" in bad_resp.json()
+
+
+def test_trace_ui_html_contains_metadata_filter_controls_and_stays_xss_safe(
+    tmp_path: Path,
+) -> None:
+    traces_dir = tmp_path / "traces"
+    sample_dir = tmp_path / "samples"
+    traces_dir.mkdir()
+    sample_dir.mkdir()
+
+    with _running_trace_ui_server(traces_dir, sample_dir) as base_url:
+        with httpx.Client(base_url=base_url, timeout=5.0) as client:
+            resp = client.get("/")
+
+    assert resp.status_code == 200
+    body = resp.text
+    assert "innerHTML" not in body
+    assert not re.search(
+        r"<(?:script|link|img)\b[^>]*(?:src|href)\s*=\s*[\"']https?://",
+        body,
+        re.IGNORECASE,
+    )
+    for control_id in [
+        "sort-select",
+        "toggle-metadata-filters",
+        "reset-filters-btn",
+        "metadata-filters-panel",
+        "confidence-level-filter",
+        "confidence-min",
+        "confidence-max",
+        "token-metric-filter",
+        "token-level-filter",
+        "tokens-min",
+        "tokens-max",
+        "latency-min",
+        "latency-max",
+        "grounded-min",
+        "grounded-max",
+        "steps-min",
+        "steps-max",
+        "provider-filter",
+        "model-filter",
+        "tool-filter",
+        "origin-filter",
+        "audit-filter",
+        "warnings-only",
+        "fallbacks-only",
+        "retries-only",
+        "confidence-gate-only",
+        "out-of-scope-only",
+        "blocked-only",
+        "active-filter-chips",
+        "active-filter-count",
+    ]:
+        assert f'id="{control_id}"' in body
