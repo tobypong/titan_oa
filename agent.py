@@ -18,6 +18,7 @@ from research_agent.tools.registry import ToolRegistry
 from research_agent.tools.reliability import ReliableToolExecutor
 from research_agent.tools.wikipedia import WikipediaTool
 from research_agent.tracing import TraceStore
+from research_agent.verifier import GroundingVerifier
 
 
 def _configure_stdio_utf8() -> None:
@@ -83,7 +84,19 @@ def _build_parser() -> argparse.ArgumentParser:
         "--max-steps",
         type=int,
         default=None,
-        help="Maximum planning steps in multi-step mode (default from config: 4)",
+        help="Maximum planning steps in multi-step mode (default from config: 10)",
+    )
+    parser.add_argument(
+        "--confidence-threshold",
+        type=float,
+        default=None,
+        help="Minimum planner confidence (0.0-1.0) required before synthesizing in multi-step mode (default from config: 0.80)",
+    )
+    parser.add_argument(
+        "--verify",
+        action="store_true",
+        default=False,
+        help="Run optional post-synthesis claim-level GroundingVerifier audit (off by default)",
     )
     parser.add_argument(
         "--traces-dir",
@@ -227,6 +240,12 @@ def main(argv: Sequence[str] | None = None) -> int:
             if args.max_steps < 1:
                 raise ValueError(f"--max-steps must be >= 1, got {args.max_steps}")
             config.max_steps = args.max_steps
+        if args.confidence_threshold is not None:
+            if not (0.0 <= args.confidence_threshold <= 1.0):
+                raise ValueError(
+                    f"--confidence-threshold must be between 0.0 and 1.0, got {args.confidence_threshold}"
+                )
+            config.confidence_threshold = args.confidence_threshold
         if args.provider is not None:
             config.llm_provider = args.provider
         if args.model is not None:
@@ -278,13 +297,32 @@ def main(argv: Sequence[str] | None = None) -> int:
             args.query.strip(),
             mode=args.mode,
             max_steps=args.max_steps,
+            confidence_threshold=args.confidence_threshold,
         )
     except (LLMError, ValueError) as exc:
         print(f"Error: {sanitize_secrets(str(exc), secrets)}", file=sys.stderr)
         return 1
 
+    audit = None
+    if args.verify:
+        try:
+            audit = GroundingVerifier(llm_provider).verify(
+                response.query,
+                response.answer,
+                response.evidence,
+                out_of_scope=response.out_of_scope,
+            )
+        except (LLMError, ValueError) as exc:
+            print(f"Error: {sanitize_secrets(str(exc), secrets)}", file=sys.stderr)
+            return 1
+        response.trace.metadata["grounding_audit"] = audit.to_dict()
+        trace_store.save_trace(response.trace)
+
     if args.json_output:
-        print(json.dumps(response.to_dict(), indent=2, ensure_ascii=False))
+        payload = response.to_dict()
+        if audit is not None:
+            payload["grounding_audit"] = audit.to_dict()
+        print(json.dumps(payload, indent=2, ensure_ascii=False))
         return 0
 
     if args.verbose:
@@ -307,6 +345,12 @@ def main(argv: Sequence[str] | None = None) -> int:
                     f"fallback={st.tool_result.fallback_used}"
                 )
             print(f"  step {st.step_index} [{st.decision}]: {tc_str}{tr_str}")
+        if audit is not None:
+            print(
+                f"[Grounding Audit] passed={audit.passed} | claims={audit.total_claims} | "
+                f"supported={audit.supported_claims} | unsupported={audit.unsupported_claims} | "
+                f"support_ratio={audit.support_ratio}"
+            )
         print()
 
     print(response.answer)

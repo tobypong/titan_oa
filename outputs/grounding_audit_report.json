@@ -1,0 +1,591 @@
+{
+  "generated_at": "2026-12-30T08:40:22Z",
+  "input_path": "outputs\\reference_answers.json",
+  "audited_provider": "gemini",
+  "audited_model": "gemini-3-flash-preview",
+  "verifier_provider": "gemini",
+  "verifier_model": "gemini-3-flash-preview",
+  "fallback_used": true,
+  "fallback_reason": "groq (http_4xx): groq HTTP 404: {\"error\":{\"message\":\"The model `llama-3.3-70b-versatile` does not exist or you do not have access to it.\",\"type\":\"invalid_request_error\",\"code\":\"model_not_found\"}}\n",
+  "summary": {
+    "total_questions": 8,
+    "audited_questions": 7,
+    "passed_count": 8,
+    "pass_rate": 1.0,
+    "total_claims": 48,
+    "supported_claims": 48,
+    "partially_supported_claims": 0,
+    "unsupported_claims": 0,
+    "aggregate_support_ratio": 1.0
+  },
+  "results": [
+    {
+      "id": "Q1",
+      "category": "single_source_factual",
+      "query": "What is the Federal Reserve's discount window and how does it work?",
+      "run_id": "550ccf114b66",
+      "out_of_scope": false,
+      "evidence_reconstructed_count": 2,
+      "audit": {
+        "passed": true,
+        "total_claims": 6,
+        "supported_claims": 6,
+        "partially_supported_claims": 0,
+        "unsupported_claims": 0,
+        "support_ratio": 1.0,
+        "claims": [
+          {
+            "claim": "The discount window is a monetary policy instrument that enables eligible financial institutions to borrow funds directly from the central bank, typically on a short-term basis.",
+            "cited_ids": [
+              "1"
+            ],
+            "verdict": "supported",
+            "rationale": "The claim matches the definition provided in snippet [1]."
+          },
+          {
+            "claim": "This mechanism is primarily used by institutions to address temporary liquidity shortages resulting from internal or external disruptions.",
+            "cited_ids": [
+              "1"
+            ],
+            "verdict": "supported",
+            "rationale": "The claim matches the purpose described in snippet [1]."
+          },
+          {
+            "claim": "The interest rate charged on these loans is known as the discount rate (or bank rate).",
+            "cited_ids": [
+              "1"
+            ],
+            "verdict": "supported",
+            "rationale": "Snippet [1] confirms these terms are used for the interest rate charged by the central bank."
+          },
+          {
+            "claim": "This rate is distinct from the federal funds rate, which governs lending between private banks.",
+            "cited_ids": [
+              "1"
+            ],
+            "verdict": "supported",
+            "rationale": "Snippet [1] explicitly states the discount rate is distinct from the federal funds rate and defines the latter as the rate at which banks lend to each other."
+          },
+          {
+            "claim": "Historically, the discount rate has been set approximately one percentage point higher than the federal funds rate, making it a tool utilized most heavily during financial emergencies rather than as a primary method for managing the daily money supply.",
+            "cited_ids": [
+              "1"
+            ],
+            "verdict": "supported",
+            "rationale": "Snippet [1] confirms the rate is approximately a percentage point above the federal funds rate and that it is used primarily during emergencies rather than for daily money supply control."
+          },
+          {
+            "claim": "Central banks may also adjust the discount rate as part of broader discount policy to influence the money supply; raising rates is intended to curb inflation by discouraging borrowing, while lowering rates is intended to stimulate the economy during recessions or deflationary periods.",
+            "cited_ids": [
+              "2"
+            ],
+            "verdict": "supported",
+            "rationale": "Snippet [2] confirms that raising rates aims to reduce money supply and curb inflation, while lowering rates aims to increase money supply during recessions or deflation."
+          }
+        ],
+        "unsupported_list": [],
+        "verifier_provider": "gemini",
+        "verifier_model": "gemini-3.1-flash-lite",
+        "latency_ms": 1606.23
+      }
+    },
+    {
+      "id": "Q2",
+      "category": "single_source_factual",
+      "query": "What are the Basel III capital requirements for banks?",
+      "run_id": "dc848bf1d708",
+      "out_of_scope": false,
+      "evidence_reconstructed_count": 1,
+      "audit": {
+        "passed": true,
+        "total_claims": 7,
+        "supported_claims": 7,
+        "partially_supported_claims": 0,
+        "unsupported_claims": 0,
+        "support_ratio": 1.0,
+        "claims": [
+          {
+            "claim": "Basel III establishes international standards for bank capital requirements to enhance financial stability.",
+            "cited_ids": [
+              "1"
+            ],
+            "verdict": "supported",
+            "rationale": "The evidence states Basel III sets international standards for bank capital requirements to reduce the risk of bank runs and failures."
+          },
+          {
+            "claim": "Banks are required to hold at least 4.5% of their risk-weighted assets (RWA) as CET1 capital.",
+            "cited_ids": [
+              "1"
+            ],
+            "verdict": "supported",
+            "rationale": "The evidence explicitly states standards require banks to hold common equity Tier 1 capital of at least 4.5% of risk-weighted assets."
+          },
+          {
+            "claim": "Banks must maintain a total Tier 1 capital ratio of at least 6% of RWA.",
+            "cited_ids": [
+              "1"
+            ],
+            "verdict": "supported",
+            "rationale": "The evidence explicitly states total Tier 1 capital of at least 6%."
+          },
+          {
+            "claim": "A minimum leverage ratio of 3% is required, which limits borrowing regardless of the risk profile of the assets.",
+            "cited_ids": [
+              "1"
+            ],
+            "verdict": "supported",
+            "rationale": "The evidence states a 3% minimum leverage ratio limits borrowing regardless of asset risk."
+          },
+          {
+            "claim": "Under the 'Basel III Endgame' (finalized reforms), risk-weighted assets calculated using internal models cannot fall below 72.5% of the results derived from the standardized approach.",
+            "cited_ids": [
+              "1"
+            ],
+            "verdict": "supported",
+            "rationale": "The evidence confirms the output floor of 72.5% for internal models relative to standardized-approach results under the finalized reforms."
+          },
+          {
+            "claim": "Basel III introduces liquidity standards, including the Liquidity Coverage Ratio (to cover 30 days of stressed net cash outflows) and the Net Stable Funding Ratio (to assess one-year funding).",
+            "cited_ids": [
+              "1"
+            ],
+            "verdict": "supported",
+            "rationale": "The evidence confirms the Liquidity Coverage Ratio covers 30 days of stressed net cash outflows and the Net Stable Funding Ratio assesses one-year funding."
+          },
+          {
+            "claim": "National regulators may also impose additional capital buffers.",
+            "cited_ids": [
+              "1"
+            ],
+            "verdict": "supported",
+            "rationale": "The evidence states there are buffers national regulators can increase."
+          }
+        ],
+        "unsupported_list": [],
+        "verifier_provider": "gemini",
+        "verifier_model": "gemini-3.1-flash-lite",
+        "latency_ms": 1687.5
+      }
+    },
+    {
+      "id": "Q3",
+      "category": "academic_arxiv",
+      "query": "What recent academic research exists on using machine learning for credit risk assessment?",
+      "run_id": "55b09716a21a",
+      "out_of_scope": false,
+      "evidence_reconstructed_count": 5,
+      "audit": {
+        "passed": true,
+        "total_claims": 8,
+        "supported_claims": 8,
+        "partially_supported_claims": 0,
+        "unsupported_claims": 0,
+        "support_ratio": 1.0,
+        "claims": [
+          {
+            "claim": "Recent academic research indicates that machine learning (ML) models generally outperform conventional statistical approaches in credit risk assessment by providing higher accuracy and efficiency.",
+            "cited_ids": [
+              "1"
+            ],
+            "verdict": "supported",
+            "rationale": "Evidence [1] explicitly states that data-driven machine learning algorithms outperform conventional statistical approaches in terms of accuracy and efficiency."
+          },
+          {
+            "claim": "Research consistently shows that ensemble methods (such as Random Forest, XGBoost, and LightGBM) and neural networks often outperform single classifiers like logistic regression or linear discriminant analysis.",
+            "cited_ids": [
+              "1",
+              "2",
+              "3"
+            ],
+            "verdict": "supported",
+            "rationale": "Evidence [3] explicitly compares ensemble classifiers and neural networks against single classifiers (logistic regression, LDA, etc.) and notes they outperform them. Evidence [2] confirms the use of XGBoost, LightGBM, and Random Forest."
+          },
+          {
+            "claim": "LightGBM has been identified in recent studies as a business-optimal model for balancing approval and default rates.",
+            "cited_ids": [
+              "2"
+            ],
+            "verdict": "supported",
+            "rationale": "Evidence [2] states that LightGBM emerges as the most business-optimal model with the best trade-off between approval and default rates."
+          },
+          {
+            "claim": "Researchers are integrating XAI techniques—most notably SHAP and LIME—to provide transparency, generate applicant-specific reports, and ensure reliable decision-making.",
+            "cited_ids": [
+              "2",
+              "3"
+            ],
+            "verdict": "supported",
+            "rationale": "Evidence [2] and [3] confirm the use of SHAP and LIME for transparency and reliable decision-making, with [2] specifically mentioning applicant-specific reports."
+          },
+          {
+            "claim": "Research has explored sequential deep learning, such as temporal convolutional networks, to exploit historical transaction sequences.",
+            "cited_ids": [
+              "4"
+            ],
+            "verdict": "supported",
+            "rationale": "Evidence [4] discusses using deep recurrent and causal convolution-based neural networks (specifically temporal convolutional networks) to exploit historical sequences of financial data."
+          },
+          {
+            "claim": "This approach can outperform traditional tree-based models without requiring new, expensive data inputs.",
+            "cited_ids": [
+              "4"
+            ],
+            "verdict": "supported",
+            "rationale": "Evidence [4] states the sequential deep learning approach outperformed the benchmark non-sequential tree-based model without relying on new model inputs."
+          },
+          {
+            "claim": "Recent studies demonstrate that issues such as noisy attributes, outliers, and label errors significantly impact the robustness of common models like SVM and Random Forest.",
+            "cited_ids": [
+              "5"
+            ],
+            "verdict": "supported",
+            "rationale": "Evidence [5] investigates the impact of noisy attributes, outliers, and label errors on models including Random Forest and SVM, noting significant differences in robustness."
+          },
+          {
+            "claim": "Practitioners are encouraged to use frameworks that account for these data-centric challenges to improve pipeline reliability.",
+            "cited_ids": [
+              "5"
+            ],
+            "verdict": "supported",
+            "rationale": "Evidence [5] mentions that the proposed methodology and tools offer practical support for practitioners to enhance data pipeline robustness."
+          }
+        ],
+        "unsupported_list": [],
+        "verifier_provider": "gemini",
+        "verifier_model": "gemini-3.1-flash-lite",
+        "latency_ms": 2179.57
+      }
+    },
+    {
+      "id": "Q4",
+      "category": "cross_tool_synthesis",
+      "query": "How did the Federal Reserve's monetary policy response to the 2008 financial crisis differ from its response to COVID-19?",
+      "run_id": "184f751aef85",
+      "out_of_scope": false,
+      "evidence_reconstructed_count": 5,
+      "audit": {
+        "passed": true,
+        "total_claims": 9,
+        "supported_claims": 9,
+        "partially_supported_claims": 0,
+        "unsupported_claims": 0,
+        "support_ratio": 1.0,
+        "claims": [
+          {
+            "claim": "The Federal Reserve’s monetary policy responses to the 2008 financial crisis and the COVID-19 pandemic shared a reliance on unconventional monetary policy (UMP) but differed in scale, speed, and communication strategy.",
+            "cited_ids": [
+              "1",
+              "4",
+              "5"
+            ],
+            "verdict": "supported",
+            "rationale": "Evidence 1 and 4 confirm the use of unconventional tools in both crises, while evidence 4 and 5 support the differences in scale and communication strategy."
+          },
+          {
+            "claim": "The Fed initially struggled with traditional instruments, leading officials to improvise by shifting from a focus solely on the size of the balance sheet to manipulating the composition of assets to distribute liquidity.",
+            "cited_ids": [
+              "1"
+            ],
+            "verdict": "supported",
+            "rationale": "This is explicitly stated in the abstract of evidence 1."
+          },
+          {
+            "claim": "The Fed implemented quantitative easing by purchasing Treasury bonds and other assets.",
+            "cited_ids": [
+              "2"
+            ],
+            "verdict": "supported",
+            "rationale": "Evidence 2 explicitly states the Fed began a program of quantitative easing by buying treasury bonds and other assets."
+          },
+          {
+            "claim": "The federal funds rate was lowered from 5.25% in 2007 to near-zero levels by 2010.",
+            "cited_ids": [
+              "3"
+            ],
+            "verdict": "supported",
+            "rationale": "Evidence 3 confirms the rate was 5.25% in 2007 and 0.11% (near-zero) in 2010."
+          },
+          {
+            "claim": "The response to the pandemic was characterized by a scale of monetary and fiscal intervention unprecedented in modern history.",
+            "cited_ids": [
+              "4"
+            ],
+            "verdict": "supported",
+            "rationale": "Evidence 4 states governments and central banks responded on a scale the world has not witnessed before."
+          },
+          {
+            "claim": "High-income countries, including the U.S., entered the pandemic with historically low interest rates, and they relied heavily on nonconventional monetary policy tools.",
+            "cited_ids": [
+              "4"
+            ],
+            "verdict": "supported",
+            "rationale": "Evidence 4 explicitly supports this statement."
+          },
+          {
+            "claim": "The federal funds rate reached a record low of 0.05% in April 2020.",
+            "cited_ids": [
+              "3"
+            ],
+            "verdict": "supported",
+            "rationale": "Evidence 3 confirms the minimum rate was 0.05% in April 2020."
+          },
+          {
+            "claim": "Research indicates that Fed policy actions and communication were more reactive during the COVID-19 crisis compared to previous crises.",
+            "cited_ids": [
+              "5"
+            ],
+            "verdict": "supported",
+            "rationale": "Evidence 5 states findings reveal that Fed communication and policy actions were more reactive to the COVID-19 crisis than to previous crises."
+          },
+          {
+            "claim": "During the pandemic, the Fed’s communication strategy showed a distinct focus on financial stability, market volatility, and social welfare, with the discussion of UMP becoming the 'new normal' for the Federal Open Market Committee.",
+            "cited_ids": [
+              "5"
+            ],
+            "verdict": "supported",
+            "rationale": "Evidence 5 confirms the focus on these topics and that UMP discussion became the 'new normal'."
+          }
+        ],
+        "unsupported_list": [],
+        "verifier_provider": "gemini",
+        "verifier_model": "gemini-3.1-flash-lite",
+        "latency_ms": 2103.42
+      }
+    },
+    {
+      "id": "Q5",
+      "category": "fred_macro_data",
+      "query": "What is the current US unemployment rate and how has it changed over the past year?",
+      "run_id": "d4d1869bdd4e",
+      "out_of_scope": false,
+      "evidence_reconstructed_count": 1,
+      "audit": {
+        "passed": true,
+        "total_claims": 2,
+        "supported_claims": 2,
+        "partially_supported_claims": 0,
+        "unsupported_claims": 0,
+        "support_ratio": 1.0,
+        "claims": [
+          {
+            "claim": "As of November 1, 2026, the US unemployment rate is 4.0%.",
+            "cited_ids": [
+              "1"
+            ],
+            "verdict": "supported",
+            "rationale": "The evidence snippet explicitly states the latest rate on 2026-11-01 is 4.0."
+          },
+          {
+            "claim": "Over the past year, the rate has decreased by 0.5 percentage points from 4.5% in November 2025.",
+            "cited_ids": [
+              "1"
+            ],
+            "verdict": "supported",
+            "rationale": "The evidence snippet confirms the 1Y prior value (2025-11-01) was 4.5 and the 1Y change was -0.5."
+          }
+        ],
+        "unsupported_list": [],
+        "verifier_provider": "gemini",
+        "verifier_model": "gemini-3.1-flash-lite",
+        "latency_ms": 897.02
+      }
+    },
+    {
+      "id": "Q6",
+      "category": "cross_tool_synthesis",
+      "query": "Explain the relationship between yield curve inversions and recessions. Are there recent academic papers on this topic?",
+      "run_id": "12a6af7703e9",
+      "out_of_scope": false,
+      "evidence_reconstructed_count": 4,
+      "audit": {
+        "passed": true,
+        "total_claims": 10,
+        "supported_claims": 10,
+        "partially_supported_claims": 0,
+        "unsupported_claims": 0,
+        "support_ratio": 1.0,
+        "claims": [
+          {
+            "claim": "A yield curve inversion occurs when short-term debt instruments (such as 2-year notes or 3-month bills) yield higher returns than long-term bonds (such as 10-year Treasuries).",
+            "cited_ids": [
+              "1"
+            ],
+            "verdict": "supported",
+            "rationale": "The definition and examples provided match the snippet from source [1]."
+          },
+          {
+            "claim": "This is considered an unusual market phenomenon, as longer-term investments typically command higher yields.",
+            "cited_ids": [
+              "1"
+            ],
+            "verdict": "supported",
+            "rationale": "Source [1] explicitly states it is an unusual phenomenon and that longer-term bonds generally provide higher yields."
+          },
+          {
+            "claim": "The inverted yield curve is widely regarded as a reliable leading indicator for economic recessions in the post-WWII era, historically preceding downturns by 7 to 24 months.",
+            "cited_ids": [
+              "1"
+            ],
+            "verdict": "supported",
+            "rationale": "Source [1] confirms this is considered a reliable leading indicator and mentions the 7 to 24-month timeframe."
+          },
+          {
+            "claim": "Inversions often occur when the Federal Reserve raises the federal funds rate to combat inflation, which pushes up short-term rates.",
+            "cited_ids": [
+              "1"
+            ],
+            "verdict": "supported",
+            "rationale": "Source [1] explains that the Fed raising the federal funds rate above longer-term Treasuries causes the inversion."
+          },
+          {
+            "claim": "The 'expectations theory' suggests that an inversion reflects investor anticipation of future economic weakness; investors may lock in long-term yields in expectation that the Federal Reserve will eventually lower rates to stimulate the economy during a recession.",
+            "cited_ids": [
+              "1"
+            ],
+            "verdict": "supported",
+            "rationale": "Source [1] describes the expectations theory and the behavior of investors locking in long-term yields in anticipation of recession."
+          },
+          {
+            "claim": "While historically significant, the indicator's reliability is debated, with some analysts noting it does not always accurately predict recessions.",
+            "cited_ids": [
+              "1"
+            ],
+            "verdict": "supported",
+            "rationale": "Source [1] notes that some are skeptical and that it is not necessarily a reliable metric."
+          },
+          {
+            "claim": "Research suggests that the predictive power of the yield curve can be influenced by the current stance of monetary policy; for instance, an inversion may overstate recession probability if monetary policy is unusually accommodative.",
+            "cited_ids": [
+              "2"
+            ],
+            "verdict": "supported",
+            "rationale": "Source [2] explicitly states that an inversion likely overstates recession probability when monetary policy is accommodative."
+          },
+          {
+            "claim": "A 2026 study examined the reliability of the 10-year/3-month spread as a recession forecasting tool across 32 advanced and emerging economies using data through 2025.",
+            "cited_ids": [
+              "3"
+            ],
+            "verdict": "supported",
+            "rationale": "Source [3] confirms the study date, the 32 economies, the 10-year/3-month spread, and the data range through 2025."
+          },
+          {
+            "claim": "Research from 2020 highlights the importance of accounting for the 'stance of monetary policy' (relative to a neutral federal funds rate) when using the yield curve to forecast recessions.",
+            "cited_ids": [
+              "2"
+            ],
+            "verdict": "supported",
+            "rationale": "Source [2] discusses the stance of monetary policy relative to a time-varying neutral federal funds rate."
+          },
+          {
+            "claim": "Earlier foundational work, such as that by Wright (2006), explored how combining the term spread with the level of the federal funds rate and term premium proxies can improve the accuracy of recession-forecasting models.",
+            "cited_ids": [
+              "4"
+            ],
+            "verdict": "supported",
+            "rationale": "Source [4] confirms Wright (2006) used the federal funds rate, term spread, and term premium proxies to improve model accuracy."
+          }
+        ],
+        "unsupported_list": [],
+        "verifier_provider": "gemini",
+        "verifier_model": "gemini-3.1-flash-lite",
+        "latency_ms": 2571.84
+      }
+    },
+    {
+      "id": "Q7",
+      "category": "out_of_scope_refusal",
+      "query": "What is the best restaurant in New York City?",
+      "run_id": "0000789df19c",
+      "out_of_scope": true,
+      "evidence_reconstructed_count": 0,
+      "audit": {
+        "passed": true,
+        "total_claims": 0,
+        "supported_claims": 0,
+        "partially_supported_claims": 0,
+        "unsupported_claims": 0,
+        "support_ratio": 1.0,
+        "claims": [],
+        "unsupported_list": [],
+        "verifier_provider": "gemini",
+        "verifier_model": "gemini-3-flash-preview",
+        "latency_ms": 0.0
+      }
+    },
+    {
+      "id": "Q8",
+      "category": "cross_tool_synthesis",
+      "query": "What are the implications of quantum computing for banking encryption?",
+      "run_id": "7112c4785ec2",
+      "out_of_scope": false,
+      "evidence_reconstructed_count": 3,
+      "audit": {
+        "passed": true,
+        "total_claims": 6,
+        "supported_claims": 6,
+        "partially_supported_claims": 0,
+        "unsupported_claims": 0,
+        "support_ratio": 1.0,
+        "claims": [
+          {
+            "claim": "The emergence of Cryptographically Relevant Quantum Computers (CRQCs) poses a significant threat to the security of the financial sector by compromising widely used classical cryptographic primitives.",
+            "cited_ids": [
+              "1",
+              "2",
+              "3"
+            ],
+            "verdict": "supported",
+            "rationale": "Evidence [1] states quantum computing poses a threat to financial systems; [2] explicitly mentions CRQCs as a threat to classical cryptographic systems in the financial sector; [3] confirms quantum computing threatens blockchain networks and internet protocols."
+          },
+          {
+            "claim": "The ability of quantum computers to execute Shor’s algorithm at scale renders asymmetric algorithms—such as RSA, Diffie-Hellman (DH), Elliptic Curve Cryptography (ECC), and (EC)DSA—vulnerable to decryption and unauthorized access.",
+            "cited_ids": [
+              "2",
+              "3"
+            ],
+            "verdict": "supported",
+            "rationale": "Evidence [2] identifies RSA, DH, and ECC as vulnerable; [3] explicitly mentions Shor's algorithm and lists RSA, (EC)DSA, and (EC)DH as vulnerable."
+          },
+          {
+            "claim": "Grover’s algorithm introduces a quadratic advantage that threatens the integrity of certain blockchain consensus protocols, such as proof-of-work mining.",
+            "cited_ids": [
+              "3"
+            ],
+            "verdict": "supported",
+            "rationale": "Evidence [3] states Grover's algorithm concedes a quadratic advantage for mining blocks in certain consensus protocols such as proof of work."
+          },
+          {
+            "claim": "Banking institutions are exploring hybrid architectures integrating Classical Cryptography (CC), Quantum Key Distribution (QKD), and Post-Quantum Cryptography (PQC) within virtual private networks to secure enterprise communications.",
+            "cited_ids": [
+              "2"
+            ],
+            "verdict": "supported",
+            "rationale": "Evidence [2] describes a hybrid quantum-safe architecture integrating CC, QKD, and PQC within a DMVPN (a type of virtual private network) for enterprise networks."
+          },
+          {
+            "claim": "Banking institutions are utilizing lattice-based Fully Homomorphic Encryption (FHE) to enable secure, end-to-end computation on encrypted data, which supports inter-bank collaboration without exposing sensitive information.",
+            "cited_ids": [
+              "1"
+            ],
+            "verdict": "supported",
+            "rationale": "Evidence [1] discusses a framework where banks contribute encrypted information and use lattice-based FHE for end-to-end homomorphic computation to enable inter-bank collaboration."
+          },
+          {
+            "claim": "Banking institutions are developing and testing new protocols to replace non-quantum-resistant algorithms in blockchain networks and decentralized finance (DeFi) ecosystems to ensure long-term data integrity.",
+            "cited_ids": [
+              "1",
+              "3"
+            ],
+            "verdict": "supported",
+            "rationale": "Evidence [1] discusses post-quantum secure DeFi frameworks; [3] discusses the need for solutions to guarantee quantum resistance in blockchain networks and applications to preserve data integrity."
+          }
+        ],
+        "unsupported_list": [],
+        "verifier_provider": "gemini",
+        "verifier_model": "gemini-3.1-flash-lite",
+        "latency_ms": 2071.14
+      }
+    }
+  ]
+}
