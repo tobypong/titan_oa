@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
-import re
 import sys
 import time
 from typing import Any
@@ -15,6 +14,7 @@ if str(ROOT_DIR) not in sys.path:
 
 from agent import build_default_registry
 from research_agent.config import load_config, sanitize_secrets
+from research_agent.llm.base import LLMError
 from research_agent.llm.factory import create_llm_provider
 from research_agent.models import AgentResponse
 from research_agent.orchestrator import ResearchAgent
@@ -199,11 +199,26 @@ def _summarize_response(item: dict[str, Any], response: AgentResponse) -> dict[s
     }
 
 
-def _excerpt(text: str, max_chars: int = 900) -> str:
-    cleaned = re.sub(r"\n{3,}", "\n\n", (text or "").strip())
-    if len(cleaned) <= max_chars:
-        return cleaned
-    return cleaned[: max_chars - 3].rstrip() + "..."
+def _run_with_llm_retry(
+    agent: ResearchAgent,
+    query: str,
+    *,
+    mode: str,
+    label: str,
+) -> AgentResponse:
+    for attempt in range(3):
+        try:
+            return agent.run(query, mode=mode)
+        except LLMError as llm_exc:
+            if llm_exc.error_type in {"http_5xx", "http_429", "timeout", "network_error"} and attempt < 2:
+                wait_s = 10.0 * (attempt + 1)
+                print(
+                    f"  [transient LLM {llm_exc.error_type} on {label}, retrying in {wait_s:.0f}s...]"
+                )
+                time.sleep(wait_s)
+                continue
+            raise
+    raise RuntimeError(f"Unreachable retry loop exit for {label}")
 
 
 def _write_reference_markdown(
@@ -293,7 +308,7 @@ def _write_comparison_markdown(
                 f"{m['facts_hit']}/{m['facts_total']} ({m['fact_coverage']:.0%}) |"
             )
 
-    lines.extend(["", "## Side-by-Side Excerpts & Qualitative Analysis", ""])
+    lines.extend(["", "## Side-by-Side Full Answers & Qualitative Analysis", ""])
     for comp in comparisons:
         sp = comp["single_pass"]
         ms = comp["multi_step"]
@@ -310,15 +325,13 @@ def _write_comparison_markdown(
                 f"{ms['evidence_count']} evidence items, {ms['total_latency_ms']:.1f} ms, "
                 f"grounded={ms['grounded_ratio']:.2f}, facts={ms['facts_hit']}/{ms['facts_total']}.",
                 "",
-                "#### Single-Pass Answer Excerpt",
-                "```markdown",
-                _excerpt(sp["answer"]),
-                "```",
+                "#### Single-Pass Full Answer",
                 "",
-                "#### Multi-Step Answer Excerpt",
-                "```markdown",
-                _excerpt(ms["answer"]),
-                "```",
+                sp["answer"].strip(),
+                "",
+                "#### Multi-Step Full Answer",
+                "",
+                ms["answer"].strip(),
                 "",
                 "#### Qualitative Takeaway",
                 comp["qualitative_notes"],
@@ -365,7 +378,7 @@ def main() -> int:
         qid = item["id"]
         print(f"[{idx + 1}/8] {qid}: {item['query']}")
         try:
-            resp = agent.run(item["query"], mode="multi-step")
+            resp = _run_with_llm_retry(agent, item["query"], mode="multi-step", label=qid)
         except Exception as exc:
             print(f"ERROR running {qid}: {sanitize_secrets(str(exc), secrets)}", file=sys.stderr)
             raise
@@ -414,7 +427,16 @@ def main() -> int:
         time.sleep(2.0)
         item = next(q for q in REFERENCE_QUESTIONS if q["id"] == target_qid)
         print(f"[A/B single-pass] {target_qid}: {item['query']}")
-        sp_resp = agent.run(item["query"], mode="single-pass")
+        try:
+            sp_resp = _run_with_llm_retry(
+                agent, item["query"], mode="single-pass", label=f"{target_qid} (single-pass)"
+            )
+        except Exception as exc:
+            print(
+                f"ERROR running {target_qid} single-pass: {sanitize_secrets(str(exc), secrets)}",
+                file=sys.stderr,
+            )
+            raise
         ms_resp = responses_by_id[target_qid]
 
         sp_hits, sp_total, sp_matched = _evaluate_fact_hits(sp_resp.answer, item["key_facts"])

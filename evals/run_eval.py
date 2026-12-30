@@ -22,6 +22,8 @@ from research_agent.orchestrator import ResearchAgent
 from research_agent.tools.reliability import ReliableToolExecutor
 from research_agent.tracing import TraceStore
 
+ACADEMIC_TOOLS = frozenset({"arxiv", "openalex"})
+
 _STOPWORDS = frozenset(
     {
         "what",
@@ -180,8 +182,15 @@ def score_item(item: dict[str, Any], response: AgentResponse) -> dict[str, Any]:
     else:
         expected_set = set(expected_tools)
         requested_set = set(tools_requested)
-        tool_routing_match = expected_set.issubset(requested_set)
-        tool_recall = round(len(expected_set & requested_set) / max(1, len(expected_set)), 4)
+        used_set = set(tools_used)
+        academic_satisfied = bool((requested_set | used_set) & ACADEMIC_TOOLS)
+        satisfied_count = sum(
+            1
+            for tool in expected_set
+            if (academic_satisfied if tool in ACADEMIC_TOOLS else tool in requested_set)
+        )
+        tool_routing_match = satisfied_count == len(expected_set)
+        tool_recall = round(satisfied_count / max(1, len(expected_set)), 4)
 
     matched_facts: list[str] = []
     missed_facts: list[str] = []

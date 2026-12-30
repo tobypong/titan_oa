@@ -129,10 +129,12 @@ def make_wikipedia_transport(
     *,
     search_hits: list[dict[str, Any]] | None = None,
     pages_by_id: dict[str, dict[str, Any]] | None = None,
+    secondary_pages_by_id: dict[str, dict[str, Any]] | None = None,
     rest_summary: dict[str, Any] | None = None,
     rest_status: int = 200,
     search_status: int = 200,
     extract_status: int = 200,
+    secondary_status: int = 200,
     on_request: Callable[[httpx.Request], None] | None = None,
 ) -> httpx.MockTransport:
     """Build an httpx.MockTransport for Wikipedia Action API + REST v1 summary."""
@@ -195,6 +197,10 @@ def make_wikipedia_transport(
                 if extract_status != 200:
                     return httpx.Response(extract_status, json={"error": "extract failed"})
                 return httpx.Response(200, json={"query": {"pages": pages}})
+            if params.get("prop") == "extracts":
+                if secondary_status != 200:
+                    return httpx.Response(secondary_status, json={"error": "secondary extract failed"})
+                return httpx.Response(200, json={"query": {"pages": secondary_pages_by_id or {}}})
 
         return httpx.Response(404, json={"error": "unexpected wikipedia url"})
 
@@ -268,6 +274,102 @@ def make_arxiv_transport(
         if status_code != 200:
             return httpx.Response(status_code, headers=headers or {}, text=raw_text or "error")
         return httpx.Response(200, headers={"Content-Type": "application/atom+xml"}, text=xml_body)
+
+    return httpx.MockTransport(handler)
+
+
+def make_openalex_transport(
+    *,
+    openalex_results: list[dict[str, Any]] | None = None,
+    openalex_status: int = 200,
+    openalex_headers: dict[str, str] | None = None,
+    openalex_raw_text: str | None = None,
+    crossref_items: list[dict[str, Any]] | None = None,
+    crossref_status: int = 200,
+    crossref_headers: dict[str, str] | None = None,
+    crossref_raw_text: str | None = None,
+    on_request: Callable[[httpx.Request], None] | None = None,
+) -> httpx.MockTransport:
+    """Build an httpx.MockTransport covering api.openalex.org and api.crossref.org."""
+    default_oa_results = [
+        {
+            "id": "https://openalex.org/W2741809807",
+            "display_name": "Deep Credit Risk Modeling with Transformers",
+            "publication_date": "2024-03-10",
+            "doi": "https://doi.org/10.1016/j.jbankfin.2024.107001",
+            "cited_by_count": 42,
+            "ids": {
+                "openalex": "https://openalex.org/W2741809807",
+                "doi": "https://doi.org/10.1016/j.jbankfin.2024.107001",
+                "arxiv": "https://arxiv.org/abs/2403.05555",
+            },
+            "primary_location": {
+                "landing_page_url": "https://www.sciencedirect.com/science/article/pii/S037842662400001",
+                "source": {"display_name": "Journal of Banking & Finance"},
+            },
+            "open_access": {"oa_url": "https://arxiv.org/pdf/2403.05555"},
+            "authorships": [
+                {"author": {"display_name": "Alice Quant"}},
+                {"author": {"display_name": "Bob Banker"}},
+            ],
+            "abstract_inverted_index": {
+                "We": [0],
+                "evaluate": [1],
+                "transformer": [2],
+                "models": [3],
+                "for": [4],
+                "banking": [5],
+                "credit": [6],
+                "risk": [7],
+                "scoring.": [8],
+            },
+            "topics": [{"display_name": "Credit Risk"}],
+        }
+    ]
+    default_cr_items = [
+        {
+            "title": ["Crossref Fallback Paper on Credit Risk"],
+            "DOI": "10.1007/s10693-024-00421-x",
+            "URL": "https://dx.doi.org/10.1007/s10693-024-00421-x",
+            "author": [{"given": "Carol", "family": "Researcher"}],
+            "published-print": {"date-parts": [[2024, 6, 15]]},
+            "container-title": ["Journal of Financial Services Research"],
+            "is-referenced-by-count": 11,
+            "abstract": "<jats:p>Empirical study of <b>credit risk</b> models.</jats:p>",
+        }
+    ]
+
+    oa_payload = default_oa_results if openalex_results is None else openalex_results
+    cr_payload = default_cr_items if crossref_items is None else crossref_items
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if on_request is not None:
+            on_request(request)
+
+        url_str = str(request.url)
+        if "api.openalex.org" in url_str:
+            if openalex_status != 200:
+                return httpx.Response(
+                    openalex_status,
+                    headers=openalex_headers or {},
+                    text=openalex_raw_text or "OpenAlex error",
+                )
+            if openalex_raw_text is not None:
+                return httpx.Response(200, text=openalex_raw_text)
+            return httpx.Response(200, json={"results": oa_payload})
+
+        if "api.crossref.org" in url_str:
+            if crossref_status != 200:
+                return httpx.Response(
+                    crossref_status,
+                    headers=crossref_headers or {},
+                    text=crossref_raw_text or "Crossref error",
+                )
+            if crossref_raw_text is not None:
+                return httpx.Response(200, text=crossref_raw_text)
+            return httpx.Response(200, json={"message": {"items": cr_payload}})
+
+        return httpx.Response(404, json={"error": "unexpected academic url"})
 
     return httpx.MockTransport(handler)
 

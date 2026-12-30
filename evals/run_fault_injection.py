@@ -19,6 +19,7 @@ from research_agent.models import AgentResponse
 from research_agent.orchestrator import ResearchAgent
 from research_agent.tools.arxiv import ArxivTool
 from research_agent.tools.fred import FredTool
+from research_agent.tools.openalex import OpenAlexTool
 from research_agent.tools.registry import ToolRegistry
 from research_agent.tools.reliability import (
     CircuitBreaker,
@@ -29,11 +30,11 @@ from research_agent.tools.reliability import (
 from research_agent.tools.wikipedia import WikipediaTool
 from research_agent.tracing import TraceStore
 
-ARXIV_QUERY = "What recent academic research exists on using machine learning for credit risk assessment?"
+ARXIV_QUERY = "Search arXiv for recent academic research on using machine learning for credit risk assessment."
 ARXIV_FACTS: list[list[str]] = [
     ["credit risk"],
     ["machine learning", "deep learning", "neural", "gradient", "ensemble"],
-    ["arxiv", "paper", "study", "research", "model"],
+    ["arxiv", "openalex", "doi", "paper", "study", "research", "model"],
 ]
 
 FRED_QUERY = "What is the current US unemployment rate and how has it changed over the past year?"
@@ -54,7 +55,13 @@ def _configure_stdio_utf8() -> None:
 def _build_registry(config: Config, fault_injector: FaultInjector | None = None) -> ToolRegistry:
     registry = ToolRegistry()
     registry.register(WikipediaTool(timeout_s=config.http_timeout_s))
-    registry.register(ArxivTool(timeout_s=config.http_timeout_s))
+    registry.register(ArxivTool(timeout_s=min(config.http_timeout_s, 10.0)))
+    registry.register(
+        OpenAlexTool(
+            timeout_s=min(config.http_timeout_s, 15.0),
+            fault_injector=fault_injector,
+        )
+    )
     registry.register(
         FredTool(
             fred_api_key=config.fred_api_key,
@@ -71,7 +78,12 @@ def _fact_coverage(answer: str, fact_groups: list[list[str]]) -> float:
     return round(hits / max(1, len(fact_groups)), 4)
 
 
-def _extract_run_telemetry(response: AgentResponse, target_tool: str, cb: CircuitBreaker) -> dict[str, Any]:
+def _extract_run_telemetry(
+    response: AgentResponse,
+    target_tool: str,
+    cb: CircuitBreaker,
+    all_cbs: dict[str, CircuitBreaker] | None = None,
+) -> dict[str, Any]:
     tools_requested: list[str] = []
     tools_used: list[str] = []
     fallback_chains: list[str] = []
@@ -79,7 +91,8 @@ def _extract_run_telemetry(response: AgentResponse, target_tool: str, cb: Circui
     retries_total = 0
     target_retries = 0
     fallback_used = False
-    fallback_from: str | None = None
+    fallback_froms: list[str] = []
+    fallback_attempts: list[dict[str, Any]] = []
     fred_latest_value: Any = None
     fred_latest_date: Any = None
     fred_yoy_abs: Any = None
@@ -97,9 +110,16 @@ def _extract_run_telemetry(response: AgentResponse, target_tool: str, cb: Circui
             target_retries += tr.retries
         if tr.fallback_used:
             fallback_used = True
-            fallback_from = tr.fallback_from
-            fallback_chains.append(f"{tr.fallback_from}->{tr.tool_name}")
+            if tr.fallback_from and tr.fallback_from not in fallback_froms:
+                fallback_froms.append(tr.fallback_from)
+            chain_entry = f"{tr.fallback_from}->{tr.tool_name}"
+            if chain_entry not in fallback_chains:
+                fallback_chains.append(chain_entry)
         if isinstance(tr.raw_payload, dict):
+            if isinstance(tr.raw_payload.get("fallback_attempts"), list):
+                for att in tr.raw_payload["fallback_attempts"]:
+                    if isinstance(att, dict):
+                        fallback_attempts.append(att)
             if "fallback_chain" in tr.raw_payload:
                 chain = tr.raw_payload["fallback_chain"]
                 if isinstance(chain, list):
@@ -108,6 +128,10 @@ def _extract_run_telemetry(response: AgentResponse, target_tool: str, cb: Circui
                 fred_latest_value = tr.raw_payload.get("latest_value")
                 fred_latest_date = tr.raw_payload.get("latest_date")
                 fred_yoy_abs = tr.raw_payload.get("yoy_abs_change")
+
+    cb_states = {str(name): breaker.state for name, breaker in (all_cbs or {}).items()}
+    if target_tool not in cb_states:
+        cb_states[target_tool] = cb.state
 
     return {
         "run_id": response.run_id,
@@ -122,10 +146,13 @@ def _extract_run_telemetry(response: AgentResponse, target_tool: str, cb: Circui
         "retries_total": retries_total,
         "target_tool_retries": target_retries,
         "fallback_used": fallback_used,
-        "fallback_from": fallback_from,
+        "fallback_from": fallback_froms[0] if fallback_froms else None,
+        "fallback_froms": fallback_froms,
         "fallback_chains": fallback_chains,
+        "fallback_attempts": fallback_attempts,
         "internal_fallback_chains": internal_fallback_chains,
         "circuit_breaker_final_state": cb.state,
+        "circuit_breaker_states": cb_states,
         "fred_latest_date": fred_latest_date,
         "fred_latest_value": fred_latest_value,
         "fred_yoy_abs_change": fred_yoy_abs,
@@ -172,7 +199,13 @@ def _run_agent_once(
                 continue
             raise
     assert resp is not None
-    telemetry = _extract_run_telemetry(resp, target_tool, executor.get_circuit_breaker(target_tool))
+    all_cbs = {tool.name: executor.get_circuit_breaker(tool.name) for tool in registry.list_tools()}
+    telemetry = _extract_run_telemetry(
+        resp,
+        target_tool,
+        executor.get_circuit_breaker(target_tool),
+        all_cbs=all_cbs,
+    )
     telemetry["fact_coverage"] = _fact_coverage(resp.answer, fact_groups)
     return resp, telemetry
 
@@ -334,9 +367,9 @@ def main() -> int:
             f"grounded={arxiv_normal['grounded_ratio']:.2f}"
         )
 
-        # Scenario B: Persistent http_503 on arxiv -> retries, CircuitBreaker OPEN, fallback arxiv -> wikipedia
+        # Scenario B: Persistent http_503 on arxiv -> retries, CircuitBreaker OPEN, fallback arxiv -> openalex
         time.sleep(2.0)
-        print("[Scenario B] Persistent http_503 on arxiv -> CircuitBreaker OPEN + wikipedia fallback...")
+        print("[Scenario B] Persistent http_503 on arxiv -> CircuitBreaker OPEN + openalex fallback...")
         inj_b = FaultInjector()
         inj_b.inject_fault("arxiv", "http_503", count=None)
         _, arxiv_persistent = _run_agent_once(
@@ -355,13 +388,13 @@ def main() -> int:
             "circuit_opened": arxiv_persistent["circuit_breaker_final_state"] == "OPEN",
             "fallback_used_true": arxiv_persistent["fallback_used"] is True,
             "fallback_from_arxiv": arxiv_persistent["fallback_from"] == "arxiv",
-            "wikipedia_evidence_returned": "wikipedia" in arxiv_persistent["tools_used"],
+            "openalex_evidence_returned": "openalex" in arxiv_persistent["tools_used"],
             "grounded_ok": arxiv_persistent["grounded_ratio"] >= 0.9,
         }
         print(
             f"  -> run_id={arxiv_persistent['run_id']} retries={arxiv_persistent['target_tool_retries']} "
             f"fallback={arxiv_persistent['fallback_used']} from={arxiv_persistent['fallback_from']} "
-            f"cb={arxiv_persistent['circuit_breaker_final_state']} checks={checks_b}"
+            f"tools={arxiv_persistent['tools_used']} cb={arxiv_persistent['circuit_breaker_final_state']} checks={checks_b}"
         )
 
         # Scenario C: fred_api fault -> internal fred_api -> fred_csv fallback
@@ -429,6 +462,47 @@ def main() -> int:
             f"cb={fred_persistent['circuit_breaker_final_state']} checks={checks_d}"
         )
 
+        # Scenario E: Persistent http_503 on BOTH arxiv and openalex -> cascades arxiv -> openalex(fail) -> wikipedia
+        time.sleep(2.0)
+        print("[Scenario E] Persistent http_503 on arxiv + openalex -> cascade to wikipedia fallback...")
+        inj_e = FaultInjector()
+        inj_e.inject_fault("arxiv", "http_503", count=None)
+        inj_e.inject_fault("openalex", "http_503", count=None)
+        _, arxiv_double_fault = _run_agent_once(
+            config,
+            llm_provider,
+            trace_store,
+            ARXIV_QUERY,
+            target_tool="arxiv",
+            fact_groups=ARXIV_FACTS,
+            fault_injector=inj_e,
+            retry_policy=RetryPolicy(max_retries=2, base_delay_s=0.15, max_delay_s=0.5, jitter=0.0),
+            circuit_breakers={
+                "arxiv": CircuitBreaker(failure_threshold=1, recovery_timeout_s=60.0),
+                "openalex": CircuitBreaker(failure_threshold=1, recovery_timeout_s=60.0),
+            },
+        )
+        checks_e = {
+            "retried_before_trip": arxiv_double_fault["target_tool_retries"] >= 2,
+            "arxiv_circuit_opened": arxiv_double_fault["circuit_breaker_final_state"] == "OPEN",
+            "openalex_circuit_opened": (
+                arxiv_double_fault["circuit_breaker_states"].get("openalex") == "OPEN"
+            ),
+            "fallback_used_true": arxiv_double_fault["fallback_used"] is True,
+            "fallback_from_arxiv": "arxiv->wikipedia" in arxiv_double_fault["fallback_chains"],
+            "openalex_attempted_in_cascade": any(
+                att.get("tool_name") == "openalex" for att in arxiv_double_fault["fallback_attempts"]
+            ),
+            "wikipedia_evidence_returned": "wikipedia" in arxiv_double_fault["tools_used"],
+            "grounded_ok": arxiv_double_fault["grounded_ratio"] >= 0.9,
+        }
+        print(
+            f"  -> run_id={arxiv_double_fault['run_id']} retries={arxiv_double_fault['target_tool_retries']} "
+            f"fallback={arxiv_double_fault['fallback_used']} from={arxiv_double_fault['fallback_from']} "
+            f"tools={arxiv_double_fault['tools_used']} cbs={arxiv_double_fault['circuit_breaker_states']} "
+            f"checks={checks_e}"
+        )
+
     except Exception as exc:
         print(f"ERROR in fault injection run: {sanitize_secrets(str(exc), secrets)}", file=sys.stderr)
         raise
@@ -448,7 +522,7 @@ def main() -> int:
         },
         {
             "id": "Scenario B",
-            "name": "Persistent http_503 on arxiv (CircuitBreaker OPEN + Fallback)",
+            "name": "Persistent http_503 on arxiv (CircuitBreaker OPEN + OpenAlex Fallback)",
             "target_tool": "arxiv",
             "query": ARXIV_QUERY,
             "fault_description": "arxiv: http_503 (persistent, threshold=1)",
@@ -481,6 +555,18 @@ def main() -> int:
             "delta": _build_delta(fred_normal, fred_persistent),
             "checks": checks_d,
             "all_checks_passed": all(checks_d.values()),
+        },
+        {
+            "id": "Scenario E",
+            "name": "Persistent http_503 on arxiv + openalex (Cascade to Wikipedia Fallback)",
+            "target_tool": "arxiv",
+            "query": ARXIV_QUERY,
+            "fault_description": "arxiv + openalex: http_503 (persistent, threshold=1)",
+            "normal": arxiv_normal,
+            "degraded": arxiv_double_fault,
+            "delta": _build_delta(arxiv_normal, arxiv_double_fault),
+            "checks": checks_e,
+            "all_checks_passed": all(checks_e.values()),
         },
     ]
 

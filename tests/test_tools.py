@@ -7,13 +7,15 @@ import pytest
 
 from research_agent.config import Config
 from research_agent.tools.arxiv import ArxivTool
-from research_agent.tools.fred import FredTool
+from research_agent.tools.fred import FredTool, compute_fred_statistics
+from research_agent.tools.openalex import OpenAlexTool, reconstruct_abstract
 from research_agent.tools.reliability import FaultInjector
 from research_agent.tools.wikipedia import WikipediaTool
 from tests.conftest import (
     FakeClock,
     make_arxiv_transport,
     make_fred_transport,
+    make_openalex_transport,
     make_wikipedia_transport,
 )
 
@@ -96,6 +98,157 @@ def test_wikipedia_http_503_maps_to_http_5xx() -> None:
 
     assert result.success is False
     assert result.error_type == "http_5xx"
+
+
+def test_wikipedia_primary_omits_exintro_exchars_and_slices_at_3500() -> None:
+    extract_params: list[dict[str, str]] = []
+    long_body = ("Basel III capital adequacy rules. " * 200).strip()  # > 3500 chars
+
+    def on_req(req: httpx.Request) -> None:
+        if req.url.params.get("prop") == "extracts|info":
+            extract_params.append(dict(req.url.params))
+
+    transport = make_wikipedia_transport(
+        search_hits=[{"pageid": 123456, "title": "Basel III", "snippet": "Basel III"}],
+        pages_by_id={
+            "123456": {
+                "pageid": 123456,
+                "title": "Basel III",
+                "fullurl": "https://en.wikipedia.org/wiki/Basel_III",
+                "extract": long_body,
+            }
+        },
+        on_request=on_req,
+    )
+    with httpx.Client(transport=transport) as client:
+        tool = WikipediaTool(client=client)
+        result = tool.execute({"query": "Basel III", "max_results": 1})
+
+    assert result.success is True
+    assert len(extract_params) == 1
+    assert "exintro" not in extract_params[0]
+    assert "exchars" not in extract_params[0]
+    snippet = result.evidence[0].snippet
+    assert len(snippet) == 3500
+    assert snippet.endswith("...")
+
+
+def test_wikipedia_secondary_extract_fallback_merges_and_ignores_errors() -> None:
+    seen_props: list[str] = []
+
+    def on_req(req: httpx.Request) -> None:
+        prop = req.url.params.get("prop")
+        if prop:
+            seen_props.append(prop)
+
+    # Secondary hit has empty extract -> triggers prop=extracts&exintro=1&exchars=1200
+    transport = make_wikipedia_transport(
+        pages_by_id={
+            "123456": {
+                "pageid": 123456,
+                "title": "Basel III",
+                "fullurl": "https://en.wikipedia.org/wiki/Basel_III",
+                "extract": "Primary full body extract for Basel III.",
+            },
+            "654321": {
+                "pageid": 654321,
+                "title": "Capital requirement",
+                "fullurl": "https://en.wikipedia.org/wiki/Capital_requirement",
+                "extract": "",
+            },
+        },
+        secondary_pages_by_id={
+            "654321": {
+                "pageid": 654321,
+                "title": "Capital requirement",
+                "extract": "Secondary intro extract merged cleanly.",
+            }
+        },
+        on_request=on_req,
+    )
+    with httpx.Client(transport=transport) as client:
+        tool = WikipediaTool(client=client)
+        result = tool.execute({"query": "Basel III", "max_results": 2})
+
+    assert result.success is True
+    assert "extracts" in seen_props
+    assert result.evidence[1].snippet == "Secondary intro extract merged cleanly."
+
+    # Secondary error is ignored best-effort
+    err_transport = make_wikipedia_transport(
+        pages_by_id={
+            "123456": {
+                "pageid": 123456,
+                "title": "Basel III",
+                "fullurl": "https://en.wikipedia.org/wiki/Basel_III",
+                "extract": "Primary full body extract for Basel III.",
+            },
+            "654321": {
+                "pageid": 654321,
+                "title": "Capital requirement",
+                "fullurl": "https://en.wikipedia.org/wiki/Capital_requirement",
+                "extract": "",
+            },
+        },
+        secondary_status=503,
+    )
+    with httpx.Client(transport=err_transport) as client:
+        tool = WikipediaTool(client=client)
+        err_result = tool.execute({"query": "Basel III", "max_results": 2})
+
+    assert err_result.success is True
+    assert err_result.evidence[0].snippet == "Primary full body extract for Basel III."
+    assert err_result.evidence[1].snippet == "Regulatory capital adequacy framework."
+
+
+def test_wikipedia_secondary_hits_populate_published_date_from_timestamp_or_touched() -> None:
+    transport = make_wikipedia_transport(
+        search_hits=[
+            {"pageid": 101, "title": "Basel III", "snippet": "Lead hit"},
+            {
+                "pageid": 102,
+                "title": "Capital requirement",
+                "snippet": "Second hit with search timestamp",
+                "timestamp": "2026-01-15T08:30:00Z",
+            },
+            {
+                "pageid": 103,
+                "title": "Tier 1 capital",
+                "snippet": "Third hit with page touched only",
+            },
+        ],
+        pages_by_id={
+            "101": {
+                "pageid": 101,
+                "title": "Basel III",
+                "fullurl": "https://en.wikipedia.org/wiki/Basel_III",
+                "extract": "Basel III body.",
+            },
+            "102": {
+                "pageid": 102,
+                "title": "Capital requirement",
+                "fullurl": "https://en.wikipedia.org/wiki/Capital_requirement",
+                "extract": "Capital requirement body.",
+                "touched": "2026-02-01T00:00:00Z",
+            },
+            "103": {
+                "pageid": 103,
+                "title": "Tier 1 capital",
+                "fullurl": "https://en.wikipedia.org/wiki/Tier_1_capital",
+                "extract": "Tier 1 capital body.",
+                "touched": "2025-09-20T14:22:10Z",
+            },
+        },
+    )
+    with httpx.Client(transport=transport) as client:
+        tool = WikipediaTool(client=client)
+        result = tool.execute({"query": "Basel III", "max_results": 3})
+
+    assert result.success is True
+    assert len(result.evidence) == 3
+    assert result.evidence[0].published_date == "2025-11-12"
+    assert result.evidence[1].published_date == "2026-01-15"
+    assert result.evidence[2].published_date == "2025-09-20"
 
 
 # ---------------------------------------------------------------------------
@@ -199,11 +352,153 @@ def test_arxiv_error_handling(
 
 def test_arxiv_canonical_key_safe_on_malformed_args() -> None:
     tool = ArxivTool()
+    assert tool.timeout_s == 10.0
     assert tool.canonical_key(None) == "query=|max=5|sort=relevance"  # type: ignore[arg-type]
     assert (
         tool.canonical_key({"query": "  Basel ", "max_results": 99, "sort_by": "invalid"})
         == "query=basel|max=10|sort=relevance"
     )
+
+
+# ---------------------------------------------------------------------------
+# OpenAlexTool
+# ---------------------------------------------------------------------------
+
+
+def test_openalex_reconstruct_abstract_valid_truncation_and_malformed() -> None:
+    assert reconstruct_abstract({"credit": [0, 3], "risk": [1], "models": [2]}) == "credit risk models credit"
+    assert reconstruct_abstract(None) == ""
+    assert reconstruct_abstract([]) == ""
+    assert reconstruct_abstract({"": [0], "   ": [1], "bad_pos": [True, False, -1, "2", None]}) == ""
+
+    # Mixed valid + malformed entries (bool, negative, non-int, empty word)
+    mixed = {
+        "valid": [2],
+        "start": [0, True, False, -5, "1"],
+        "": [1],
+        123: [1],  # type: ignore[dict-item]
+    }
+    assert reconstruct_abstract(mixed) == "start valid"
+
+    # Truncation at <= 1200 chars
+    long_index = {f"word{i:04d}": [i] for i in range(300)}
+    reconstructed = reconstruct_abstract(long_index)
+    assert len(reconstructed) <= 1200
+    assert reconstructed.endswith("...")
+
+
+def test_openalex_canonical_key_safe_on_malformed_args() -> None:
+    tool = OpenAlexTool()
+    assert tool.canonical_key(None) == "query=|max=5|sort=relevance"  # type: ignore[arg-type]
+    assert tool.canonical_key({}) == "query=|max=5|sort=relevance"
+    assert (
+        tool.canonical_key({"query": "  Credit   Risk ", "max_results": 99, "sort_by": "submittedDate"})
+        == "query=credit risk|max=10|sort=publication_date"
+    )
+    assert (
+        tool.canonical_key({"query": "Basel", "max_results": "bad", "sort_by": "cited_by_count"})
+        == "query=basel|max=5|sort=cited_by_count"
+    )
+    assert (
+        tool.canonical_key({"query": "Basel", "max_results": 0, "sort_by": "unknown"})
+        == "query=basel|max=1|sort=relevance"
+    )
+
+
+def test_openalex_primary_parsing_success() -> None:
+    seen_reqs: list[tuple[str, dict[str, str]]] = []
+    transport = make_openalex_transport(
+        on_request=lambda req: seen_reqs.append((str(req.url), dict(req.url.params)))
+    )
+    with httpx.Client(transport=transport) as client:
+        tool = OpenAlexTool(client=client)
+        result = tool.execute(
+            {"query": "credit risk transformers", "max_results": 3, "sort_by": "cited_by_count"}
+        )
+
+    assert result.success is True
+    assert result.tool_name == "openalex"
+    assert len(seen_reqs) == 1
+    assert "api.openalex.org/works" in seen_reqs[0][0]
+    assert seen_reqs[0][1]["sort"] == "cited_by_count:desc"
+    assert seen_reqs[0][1]["per-page"] == "3"
+
+    item = result.evidence[0]
+    assert item.source_type == "openalex"
+    assert item.url == "https://doi.org/10.1016/j.jbankfin.2024.107001"
+    assert item.identifier == "10.1016/j.jbankfin.2024.107001"
+    assert item.published_date == "2024-03-10"
+    assert item.metadata["authors"] == ["Alice Quant", "Bob Banker"]
+    assert item.metadata["cited_by_count"] == 42
+    assert item.metadata["arxiv_id"] == "2403.05555"
+    assert item.metadata["abstract"] == "We evaluate transformer models for banking credit risk scoring."
+    assert result.raw_payload["fallback_chain"] == ["openalex"]
+
+
+@pytest.mark.parametrize(
+    "oa_status,oa_results",
+    [
+        (429, None),
+        (503, None),
+        (200, []),
+    ],
+)
+def test_openalex_internal_crossref_fallback_on_error_or_empty(
+    oa_status: int,
+    oa_results: list[dict[str, object]] | None,
+) -> None:
+    seen_urls: list[str] = []
+    transport = make_openalex_transport(
+        openalex_status=oa_status,
+        openalex_results=oa_results,
+        on_request=lambda req: seen_urls.append(str(req.url)),
+    )
+    with httpx.Client(transport=transport) as client:
+        tool = OpenAlexTool(client=client)
+        result = tool.execute({"query": "credit risk", "max_results": 2})
+
+    assert result.success is True
+    assert result.tool_name == "openalex"
+    assert any("api.openalex.org/works" in u for u in seen_urls)
+    assert any("api.crossref.org/works" in u for u in seen_urls)
+    assert result.raw_payload["fallback_chain"] == ["openalex", "crossref"]
+
+    item = result.evidence[0]
+    assert item.source_type == "crossref"
+    assert item.identifier == "10.1007/s10693-024-00421-x"
+    assert item.url == "https://doi.org/10.1007/s10693-024-00421-x"
+    assert item.published_date == "2024-06-15"
+    assert item.metadata["fallback_chain"] == ["openalex", "crossref"]
+    assert "Empirical study of credit risk models." in item.metadata["abstract"]
+
+
+def test_openalex_fault_injector_triggers_crossref_fallback_and_both_fail_preserves_retryable() -> None:
+    injector = FaultInjector()
+    injector.inject_fault("openalex_api", "http_429", count=1)
+
+    seen_urls: list[str] = []
+    transport = make_openalex_transport(on_request=lambda req: seen_urls.append(str(req.url)))
+    with httpx.Client(transport=transport) as client:
+        tool = OpenAlexTool(client=client, fault_injector=injector)
+        result = tool.execute({"query": "post-quantum cryptography"})
+
+    assert result.success is True
+    assert result.tool_name == "openalex"
+    assert result.evidence[0].source_type == "crossref"
+    assert result.raw_payload["fallback_chain"] == ["openalex", "crossref"]
+    assert result.raw_payload["openalex_error_type"] == "http_429"
+    assert not any("api.openalex.org" in u for u in seen_urls)
+    assert any("api.crossref.org" in u for u in seen_urls)
+
+    # Both OpenAlex and Crossref failing preserves retryable error_type
+    both_fail_transport = make_openalex_transport(openalex_status=429, crossref_status=503)
+    with httpx.Client(transport=both_fail_transport) as client:
+        tool = OpenAlexTool(client=client)
+        fail_res = tool.execute({"query": "post-quantum cryptography"})
+
+    assert fail_res.success is False
+    assert fail_res.error_type == "http_5xx"
+    assert fail_res.raw_payload["fallback_chain"] == ["openalex", "crossref"]
 
 
 # ---------------------------------------------------------------------------
@@ -375,3 +670,148 @@ def test_fred_redacts_api_key_everywhere_and_config_masks_keys() -> None:
     assert summary["has_gemini_key"] is True
     assert summary["has_groq_key"] is True
     assert summary["has_fred_key"] is True
+
+
+def test_fred_lookback_up_to_300_and_canonical_key_backward_compat_vs_dates() -> None:
+    tool = FredTool()
+    assert tool.canonical_key({"series_id": "FEDFUNDS"}) == "series=FEDFUNDS|lookback=24"
+    assert tool.canonical_key({"series_id": "FEDFUNDS", "lookback_months": 300}) == "series=FEDFUNDS|lookback=300"
+    assert tool.canonical_key({"series_id": "FEDFUNDS", "lookback_months": 999}) == "series=FEDFUNDS|lookback=300"
+    assert (
+        tool.canonical_key(
+            {
+                "series_id": "FEDFUNDS",
+                "lookback_months": 24,
+                "start_date": " 2008-01-01 ",
+                "end_date": "2009-12-31",
+            }
+        )
+        == "series=FEDFUNDS|lookback=24|start=2008-01-01|end=2009-12-31"
+    )
+    # Malformed dates never raise in canonical_key
+    assert (
+        tool.canonical_key({"series_id": "FEDFUNDS", "start_date": "not-a-date"})
+        == "series=FEDFUNDS|lookback=24|start=not-a-date|end="
+    )
+
+
+def test_fred_window_stats_milestones_and_lookback_300() -> None:
+    historical_rows = [
+        ("2008-01-01", "3.94"),
+        ("2008-04-01", "2.28"),
+        ("2008-07-01", "2.01"),
+        ("2008-10-01", "0.97"),
+        ("2008-12-01", "0.16"),
+        ("2009-03-01", "0.18"),
+        ("2009-06-01", "0.21"),
+        ("2024-04-01", "5.33"),
+        ("2025-04-01", "4.33"),
+    ]
+    transport = make_fred_transport(csv_rows=historical_rows)
+    with httpx.Client(transport=transport) as client:
+        tool = FredTool(client=client)
+        # Date range window_stats + milestone sampling
+        res_window = tool.execute(
+            {
+                "series_id": "FEDFUNDS",
+                "start_date": "2008-01-01",
+                "end_date": "2009-06-01",
+            }
+        )
+        # lookback_months=300 triggers window_stats too
+        res_300 = tool.execute({"series_id": "FEDFUNDS", "lookback_months": 300})
+
+    assert res_window.success is True
+    ws = res_window.evidence[0].metadata["window_stats"]
+    assert ws["start_date"] == "2008-01-01"
+    assert ws["start_value"] == pytest.approx(3.94)
+    assert ws["end_date"] == "2009-06-01"
+    assert ws["end_value"] == pytest.approx(0.21)
+    assert ws["min_date"] == "2008-12-01"
+    assert ws["min_value"] == pytest.approx(0.16)
+    assert ws["max_date"] == "2008-01-01"
+    assert ws["max_value"] == pytest.approx(3.94)
+    assert ws["observation_count"] == 7
+    assert ws["change_abs"] == pytest.approx(0.21 - 3.94)
+    assert "Window (2008-01-01 to 2009-06-01, n=7):" in res_window.evidence[0].snippet
+    assert "Window milestones:" in res_window.evidence[0].snippet
+
+    assert res_300.success is True
+    assert res_300.raw_payload["lookback_months"] == 300
+    assert res_300.evidence[0].metadata["window_stats"]["observation_count"] == 9
+
+
+def test_fred_empty_window_obs_safe_zero_count() -> None:
+    stats = compute_fred_statistics(
+        [("2024-01-01", 3.7), ("2025-01-01", 4.1)],
+        start_date="2008-01-01",
+        end_date="2008-12-31",
+    )
+    ws = stats["window_stats"]
+    assert ws["observation_count"] == 0
+    assert ws["start_value"] is None
+    assert ws["end_value"] is None
+    assert ws["change_abs"] is None
+    assert ws["change_pct"] is None
+    assert ws["min_value"] is None
+    assert ws["max_value"] is None
+    assert ws["mean_value"] is None
+
+    transport = make_fred_transport(csv_rows=_sample_unrate_csv_rows())
+    with httpx.Client(transport=transport) as client:
+        tool = FredTool(client=client)
+        result = tool.execute(
+            {"series_id": "UNRATE", "start_date": "2008-01-01", "end_date": "2008-12-31"}
+        )
+    assert result.success is True
+    assert result.evidence[0].metadata["window_stats"]["observation_count"] == 0
+    assert "0 observations found in requested window" in result.evidence[0].snippet
+
+
+@pytest.mark.parametrize(
+    "bad_args",
+    [
+        {"series_id": "UNRATE", "start_date": "2008/01/01"},
+        {"series_id": "UNRATE", "end_date": "2024-02-30"},
+        {"series_id": "UNRATE", "start_date": "2020-05-01", "end_date": "2020-01-01"},
+    ],
+)
+def test_fred_invalid_or_inverted_dates_return_validation_error(bad_args: dict[str, str]) -> None:
+    transport = make_fred_transport(csv_rows=_sample_unrate_csv_rows())
+    with httpx.Client(transport=transport) as client:
+        tool = FredTool(client=client)
+        result = tool.execute(bad_args)
+
+    assert result.success is False
+    assert result.error_type == "validation_error"
+
+
+def test_fred_fetch_api_observations_covers_start_date() -> None:
+    obs_params: list[dict[str, str]] = []
+
+    def on_req(req: httpx.Request) -> None:
+        if "/fred/series/observations" in str(req.url):
+            obs_params.append(dict(req.url.params))
+
+    transport = make_fred_transport(
+        api_observations=[
+            {"date": "2008-01-01", "value": "3.94"},
+            {"date": "2009-01-01", "value": "0.15"},
+            {"date": "2025-01-01", "value": "4.33"},
+        ],
+        on_request=on_req,
+    )
+    with httpx.Client(transport=transport) as client:
+        tool = FredTool(fred_api_key="test_fred_key_xyz", client=client)
+        result = tool.execute(
+            {
+                "series_id": "FEDFUNDS",
+                "lookback_months": 24,
+                "start_date": "2008-01-01",
+                "end_date": "2009-12-31",
+            }
+        )
+
+    assert result.success is True
+    assert len(obs_params) == 1
+    assert obs_params[0]["observation_start"] == "2008-01-01"

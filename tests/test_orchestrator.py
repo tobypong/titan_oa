@@ -9,18 +9,30 @@ import pytest
 
 from research_agent.config import Config
 from research_agent.llm.base import LLMError
-from research_agent.models import EvidenceItem
-from research_agent.orchestrator import ResearchAgent, verify_citations
+from research_agent.models import EvidenceItem, ToolResult
+from research_agent.orchestrator import (
+    AgentState,
+    ResearchAgent,
+    _normalize_sources_markdown,
+    verify_citations,
+)
 from research_agent.tools.arxiv import ArxivTool
 from research_agent.tools.fred import FredTool
+from research_agent.tools.openalex import OpenAlexTool
 from research_agent.tools.registry import ToolRegistry
-from research_agent.tools.reliability import ReliableToolExecutor, RetryPolicy
+from research_agent.tools.reliability import (
+    CircuitBreaker,
+    FaultInjector,
+    ReliableToolExecutor,
+    RetryPolicy,
+)
 from research_agent.tools.wikipedia import WikipediaTool
 from research_agent.tracing import TraceStore
 from tests.conftest import (
     FakeLLMProvider,
     make_arxiv_transport,
     make_fred_transport,
+    make_openalex_transport,
     make_wikipedia_transport,
 )
 
@@ -462,3 +474,352 @@ def test_verify_citations_balanced_parentheses_in_wikipedia_url() -> None:
     assert cv.invalid_citations == []
     assert cv.grounded_ratio == 1.0
     assert cv.warnings == []
+
+
+# ---------------------------------------------------------------------------
+# Phase 5: Deduplication, Fallback Seen-Calls, Planner Feedback, OpenAlex
+# ---------------------------------------------------------------------------
+
+
+def test_append_evidence_deduplicates_by_url_identifier_and_title() -> None:
+    registry = ToolRegistry()
+    agent = ResearchAgent(FakeLLMProvider(), registry, ReliableToolExecutor(registry))
+    state = AgentState(query="Basel III", mode="multi-step")
+
+    first = ToolResult(
+        tool_name="wikipedia",
+        canonical_key="query=basel iii|max=3",
+        success=True,
+        summary="ok",
+        evidence=[
+            EvidenceItem(
+                id="",
+                source_type="wikipedia",
+                title="Basel III",
+                url="https://en.wikipedia.org/wiki/Basel_III",
+                snippet="First.",
+                identifier="123456",
+            ),
+            EvidenceItem(
+                id="",
+                source_type="arxiv",
+                title="Credit Risk ML",
+                url="",
+                snippet="Second by id.",
+                identifier="2401.01234",
+            ),
+            EvidenceItem(
+                id="",
+                source_type="openalex",
+                title="Post Quantum   Banking",
+                url="",
+                snippet="Third by title.",
+                identifier="",
+            ),
+        ],
+    )
+    added1, skipped1 = agent._append_evidence(state, first)
+    assert (added1, skipped1) == (3, 0)
+    assert [e.id for e in state.evidence_store] == ["1", "2", "3"]
+
+    # Second batch: all duplicates via trailing slash/punct, identifier case, title whitespace
+    second = ToolResult(
+        tool_name="wikipedia",
+        canonical_key="query=basel 3|max=3",
+        success=True,
+        summary="ok",
+        evidence=[
+            EvidenceItem(
+                id="",
+                source_type="wikipedia",
+                title="Basel III dup",
+                url="https://en.wikipedia.org/wiki/Basel_III/.",
+                snippet="Dup URL.",
+                identifier="999999",
+            ),
+            EvidenceItem(
+                id="",
+                source_type="arxiv",
+                title="Different Title",
+                url="",
+                snippet="Dup id.",
+                identifier="2401.01234",
+            ),
+            EvidenceItem(
+                id="",
+                source_type="openalex",
+                title="post quantum banking",
+                url="",
+                snippet="Dup title.",
+                identifier="",
+            ),
+            EvidenceItem(
+                id="",
+                source_type="fred",
+                title="UNRATE",
+                url="https://fred.stlouisfed.org/series/UNRATE",
+                snippet="Unique new item.",
+                identifier="UNRATE",
+            ),
+        ],
+    )
+    added2, skipped2 = agent._append_evidence(state, second)
+    assert (added2, skipped2) == (1, 3)
+    assert [e.id for e in state.evidence_store] == ["1", "2", "3", "4"]
+    assert state.evidence_store[3].identifier == "UNRATE"
+
+
+def test_dispatch_fallback_records_fallback_seen_call_and_planner_feedback() -> None:
+    injector = FaultInjector()
+    injector.inject_fault("arxiv", "http_503")
+
+    registry = ToolRegistry()
+    with (
+        httpx.Client(transport=make_arxiv_transport()) as arxiv_c,
+        httpx.Client(transport=make_openalex_transport()) as oa_c,
+        httpx.Client(transport=make_wikipedia_transport()) as wiki_c,
+    ):
+        registry.register(ArxivTool(client=arxiv_c, min_interval_s=0.0))
+        registry.register(OpenAlexTool(client=oa_c))
+        registry.register(WikipediaTool(client=wiki_c))
+
+        # Threshold=1 so arxiv circuit breaker opens immediately after failure
+        executor = ReliableToolExecutor(
+            registry,
+            retry_policy=RetryPolicy(max_retries=0),
+            circuit_breakers={"arxiv": CircuitBreaker(failure_threshold=1, recovery_timeout_s=60.0)},
+            fault_injector=injector,
+            sleep_fn=lambda _: None,
+        )
+        llm = FakeLLMProvider()
+        agent = ResearchAgent(llm, registry, executor)
+        state = AgentState(query="credit risk transformers", mode="multi-step")
+
+        step0 = agent._dispatch_tool_call(
+            state,
+            step_index=0,
+            reasoning="Query arxiv",
+            tool_name="arxiv",
+            tool_args={"query": "credit risk transformers", "max_results": 5},
+        )
+        assert step0.tool_result is not None
+        assert step0.tool_result.fallback_used is True
+        assert step0.tool_result.tool_name == "openalex"
+        assert ("arxiv", "query=credit risk transformers|max=5|sort=relevance") in state.seen_calls
+        assert ("openalex", step0.tool_result.canonical_key) in state.seen_calls
+
+        # Dispatching exact openalex call next is blocked as duplicate
+        step1 = agent._dispatch_tool_call(
+            state,
+            step_index=1,
+            reasoning="Try openalex directly with same args",
+            tool_name="openalex",
+            tool_args={"query": "credit risk transformers", "max_results": 5},
+        )
+        assert step1.decision == "duplicate_blocked"
+
+        # Simulate a second successful tool call returning only duplicate items
+        dup_step = agent._dispatch_tool_call(
+            state,
+            step_index=2,
+            reasoning="Try openalex sorted by cited_by_count returning same DOI",
+            tool_name="openalex",
+            tool_args={"query": "credit risk transformers", "max_results": 5, "sort_by": "cited_by_count"},
+        )
+        assert dup_step.tool_result is not None
+        assert dup_step.tool_result.success is True
+        assert state.step_evidence_counts[2] == (0, 1)
+
+        _, user_prompt = agent._build_planner_prompts(state, step_index=3, max_steps=4)
+        assert "fallback from arxiv -> openalex" in user_prompt
+        assert "primary_error=http_5xx" in user_prompt
+        assert "arxiv circuit=OPEN" in user_prompt
+        assert "0 new evidence items (1 duplicate(s) skipped)" in user_prompt
+
+
+def test_build_planner_prompts_safe_when_executor_lacks_get_circuit_breaker() -> None:
+    class MinimalExecutor:
+        def execute(self, tool_name: str, args: dict) -> ToolResult:
+            return ToolResult(
+                tool_name=tool_name,
+                canonical_key="query=basel|max=1",
+                success=False,
+                summary="failed",
+                error="boom",
+                error_type="http_5xx",
+            )
+
+    registry = ToolRegistry()
+    with httpx.Client(transport=make_wikipedia_transport()) as wiki_c:
+        registry.register(WikipediaTool(client=wiki_c))
+        agent = ResearchAgent(FakeLLMProvider(), registry, MinimalExecutor())  # type: ignore[arg-type]
+        state = AgentState(query="Basel III", mode="multi-step")
+        agent._dispatch_tool_call(
+            state,
+            step_index=0,
+            reasoning="Try wiki",
+            tool_name="wikipedia",
+            tool_args={"query": "Basel III", "max_results": 1},
+        )
+        sys_prompt, user_prompt = agent._build_planner_prompts(state, step_index=1, max_steps=4)
+
+    assert "FAILED (http_5xx)" in user_prompt
+    assert "openalex" in sys_prompt
+
+
+def test_agent_coerces_openalex_action_to_call_tool() -> None:
+    llm = FakeLLMProvider(
+        json_responses=[
+            {
+                "action": "openalex",
+                "reasoning": "Search OpenAlex directly.",
+                "tool_args": {"query": "credit risk"},
+            },
+            {"action": "synthesize", "reasoning": "Done."},
+        ],
+        text_responses=[
+            "## Answer\nTransformers aid credit risk scoring [1].\n\n"
+            "## Analysis & Caveats\nOpenAlex paper.\n\n"
+            "## Sources\n1. https://doi.org/10.1016/j.jbankfin.2024.107001"
+        ],
+    )
+    registry = ToolRegistry()
+    with (
+        httpx.Client(transport=make_wikipedia_transport()) as wiki_c,
+        httpx.Client(transport=make_arxiv_transport()) as arxiv_c,
+        httpx.Client(transport=make_openalex_transport()) as oa_c,
+        httpx.Client(transport=make_fred_transport()) as fred_c,
+    ):
+        registry.register(WikipediaTool(client=wiki_c))
+        registry.register(ArxivTool(client=arxiv_c, min_interval_s=0.0))
+        registry.register(OpenAlexTool(client=oa_c))
+        registry.register(FredTool(client=fred_c))
+        executor = ReliableToolExecutor(registry, sleep_fn=lambda _: None)
+        agent = ResearchAgent(llm, registry, executor)
+        resp = agent.run("Credit risk papers")
+
+    assert resp.trace.status == "completed"
+    assert resp.trace.steps[0].decision == "call_tool"
+    assert resp.trace.steps[0].tool_call is not None
+    assert resp.trace.steps[0].tool_call.tool_name == "openalex"
+    assert resp.evidence[0].source_type == "openalex"
+
+
+def test_append_evidence_backfills_published_date_on_duplicate_url() -> None:
+    registry = ToolRegistry()
+    agent = ResearchAgent(FakeLLMProvider(), registry, ReliableToolExecutor(registry))
+    state = AgentState(query="Basel III", mode="multi-step")
+
+    initial = ToolResult(
+        tool_name="wikipedia",
+        canonical_key="query=basel iii|max=2",
+        success=True,
+        summary="ok",
+        evidence=[
+            EvidenceItem(
+                id="",
+                source_type="wikipedia",
+                title="Capital requirement",
+                url="https://en.wikipedia.org/wiki/Capital_requirement",
+                snippet="No date initially.",
+                identifier="654321",
+                published_date=None,
+            ),
+            EvidenceItem(
+                id="",
+                source_type="wikipedia",
+                title="Basel III",
+                url="https://en.wikipedia.org/wiki/Basel_III",
+                snippet="Already dated.",
+                identifier="123456",
+                published_date="2025-11-12",
+            ),
+        ],
+    )
+    assert agent._append_evidence(state, initial) == (2, 0)
+    assert state.evidence_store[0].published_date is None
+
+    duplicate_with_dates = ToolResult(
+        tool_name="wikipedia",
+        canonical_key="query=capital requirement|max=2",
+        success=True,
+        summary="ok",
+        evidence=[
+            EvidenceItem(
+                id="",
+                source_type="wikipedia",
+                title="Capital requirement",
+                url="https://en.wikipedia.org/wiki/Capital_requirement/",
+                snippet="Now has date.",
+                identifier="654321",
+                published_date="2026-01-15",
+            ),
+            EvidenceItem(
+                id="",
+                source_type="wikipedia",
+                title="Basel III",
+                url="https://en.wikipedia.org/wiki/Basel_III",
+                snippet="Different incoming date should not overwrite.",
+                identifier="123456",
+                published_date="2026-02-01",
+            ),
+        ],
+    )
+    assert agent._append_evidence(state, duplicate_with_dates) == (0, 2)
+    assert state.evidence_store[0].published_date == "2026-01-15"
+    assert state.evidence_store[1].published_date == "2025-11-12"
+
+
+def test_normalize_sources_markdown_and_agent_run_bulleted_sources() -> None:
+    raw_concatenated = (
+        "## Answer\nBasel III sets capital rules [1] while UNRATE is 4.1% [2].\n\n"
+        "## Analysis & Caveats\nCombined sources.\n\n"
+        "## Sources\n"
+        "[1] Basel III — https://en.wikipedia.org/wiki/Basel_III "
+        "[2] Unemployment Rate (UNRATE) — https://fred.stlouisfed.org/series/UNRATE\n"
+    )
+    normalized = _normalize_sources_markdown(raw_concatenated)
+    sources_section = normalized.split("## Sources\n", 1)[1].strip().splitlines()
+    assert sources_section == [
+        "- [1] Basel III — https://en.wikipedia.org/wiki/Basel_III",
+        "- [2] Unemployment Rate (UNRATE) — https://fred.stlouisfed.org/series/UNRATE",
+    ]
+
+    llm = FakeLLMProvider(
+        json_responses=[
+            {
+                "action": "call_tool",
+                "reasoning": "Get Basel III and UNRATE.",
+                "tool_calls": [
+                    {"tool_name": "wikipedia", "tool_args": {"query": "Basel III", "max_results": 1}},
+                    {"tool_name": "fred", "tool_args": {"series_id": "UNRATE"}},
+                ],
+            }
+        ],
+        text_responses=[
+            "## Answer\nBasel III sets capital standards [1] and UNRATE is 4.1% [2].\n\n"
+            "## Analysis & Caveats\nOffline synthesis.\n\n"
+            "## Sources\n"
+            "[1] Basel III — 123456, 2025-11-12, https://en.wikipedia.org/wiki/Basel_III "
+            "[2] Unemployment Rate (UNRATE) — UNRATE, 2025-04-01, https://fred.stlouisfed.org/series/UNRATE"
+        ],
+    )
+    registry = ToolRegistry()
+    with (
+        httpx.Client(transport=make_wikipedia_transport()) as wiki_c,
+        httpx.Client(transport=make_fred_transport()) as fred_c,
+    ):
+        registry.register(WikipediaTool(client=wiki_c))
+        registry.register(FredTool(client=fred_c))
+        executor = ReliableToolExecutor(registry, sleep_fn=lambda _: None)
+        agent = ResearchAgent(llm, registry, executor)
+        resp = agent.run("Basel III and UNRATE", mode="single-pass")
+
+    lines = resp.answer.split("## Sources\n", 1)[1].strip().splitlines()
+    assert lines == [
+        "- [1] Basel III — 123456, 2025-11-12, https://en.wikipedia.org/wiki/Basel_III",
+        "- [2] Unemployment Rate (UNRATE) — UNRATE, 2025-04-01, https://fred.stlouisfed.org/series/UNRATE",
+    ]
+    assert resp.citation_verification.grounded_ratio == 1.0
+    assert resp.citation_verification.valid_citations == [1, 2]
+    assert resp.citation_verification.invalid_citations == []

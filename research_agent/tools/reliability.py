@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 import random
+import re
 import time
 from typing import Any, Callable
 
@@ -16,16 +17,40 @@ FAULT_MODES = frozenset(
 )
 
 DEFAULT_FALLBACK_MAP: dict[str, list[str]] = {
-    "arxiv": ["wikipedia"],
+    "arxiv": ["openalex", "wikipedia"],
+    "openalex": ["wikipedia"],
     "fred": ["wikipedia"],
 }
+
+_FIELD_PREFIX_RE = re.compile(r"(?<![A-Za-z0-9_])(?:all|ti|au|abs|cat|co|jr|rn|id):")
+_CAT_CLAUSE_RE = re.compile(r"(?<![A-Za-z0-9_])cat:(?:\"[^\"]*\"|\S+)")
+_BOOLEAN_OP_RE = re.compile(r"\b(?:ANDNOT|AND|OR)\b")
+
+
+def _clean_academic_query(raw_query: str) -> str:
+    """Strip arXiv field prefixes, cat: clauses, boolean operators, quotes, and parens."""
+    text = str(raw_query or "").strip()
+    if not text:
+        return ""
+
+    def _strip_syntax(s: str) -> str:
+        s = _FIELD_PREFIX_RE.sub("", s)
+        s = _BOOLEAN_OP_RE.sub(" ", s)
+        s = s.replace('"', " ").replace("(", " ").replace(")", " ")
+        return " ".join(s.split())
+
+    without_cat = _CAT_CLAUSE_RE.sub(" ", text)
+    cleaned = _strip_syntax(without_cat)
+    if cleaned:
+        return cleaned
+    return _strip_syntax(text)
 
 
 @dataclass
 class RetryPolicy:
-    max_retries: int = 3
+    max_retries: int = 2
     base_delay_s: float = 0.5
-    max_delay_s: float = 8.0
+    max_delay_s: float = 4.0
     jitter: float = 0.25
 
     def is_retryable(self, error_type: str | None) -> bool:
@@ -202,10 +227,24 @@ class ReliableToolExecutor:
         args: dict[str, Any],
     ) -> dict[str, Any]:
         safe_args = args if isinstance(args, dict) else {}
-        if primary_tool == "arxiv" and fallback_tool == "wikipedia":
+        if primary_tool == "arxiv" and fallback_tool == "openalex":
+            max_res = min(max(1, _safe_int(safe_args.get("max_results"), 5)), 10)
+            raw_sort = str(safe_args.get("sort_by") or "relevance").strip()
+            if raw_sort in {"submittedDate", "lastUpdatedDate", "publication_date"}:
+                oa_sort = "publication_date"
+            elif raw_sort == "cited_by_count":
+                oa_sort = "cited_by_count"
+            else:
+                oa_sort = "relevance"
+            return {
+                "query": _clean_academic_query(str(safe_args.get("query") or "")),
+                "max_results": max_res,
+                "sort_by": oa_sort,
+            }
+        if primary_tool in {"arxiv", "openalex"} and fallback_tool == "wikipedia":
             max_res = min(max(1, _safe_int(safe_args.get("max_results"), 3)), 3)
             return {
-                "query": str(safe_args.get("query", "")).strip(),
+                "query": _clean_academic_query(str(safe_args.get("query") or "")),
                 "max_results": max_res,
             }
         if primary_tool == "fred" and fallback_tool == "wikipedia":
@@ -300,6 +339,7 @@ class ReliableToolExecutor:
                 break
 
         if not primary_result.success and allow_fallback:
+            fallback_attempts: list[dict[str, Any]] = []
             for fb_name in self.fallback_map.get(tool_name, []):
                 if self.registry.get(fb_name) is None:
                     continue
@@ -320,10 +360,28 @@ class ReliableToolExecutor:
                     payload["primary_error"] = primary_result.error
                     payload["primary_error_type"] = primary_result.error_type
                     payload["fallback_retries"] = fb_retries
+                    if fallback_attempts:
+                        payload["fallback_attempts"] = fallback_attempts
                     fb_result.raw_payload = payload
 
                     for item in fb_result.evidence:
                         item.metadata["fallback_from"] = tool_name
                     return fb_result
+                fallback_attempts.append(
+                    {
+                        "tool_name": fb_name,
+                        "error_type": fb_result.error_type,
+                        "error": fb_result.error,
+                        "retries": fb_result.retries,
+                    }
+                )
+            if fallback_attempts:
+                payload = (
+                    dict(primary_result.raw_payload)
+                    if isinstance(primary_result.raw_payload, dict)
+                    else ({"payload": primary_result.raw_payload} if primary_result.raw_payload is not None else {})
+                )
+                payload["fallback_attempts"] = fallback_attempts
+                primary_result.raw_payload = payload
 
         return primary_result

@@ -207,8 +207,7 @@ class WikipediaTool(BaseTool):
                     "action": "query",
                     "prop": "extracts|info",
                     "explaintext": 1,
-                    "exintro": 1,
-                    "exchars": 3500,
+                    "exsectionformat": "plain",
                     "exlimit": "max",
                     "inprop": "url",
                     "titles": "|".join(titles),
@@ -237,6 +236,55 @@ class WikipediaTool(BaseTool):
                         ptitle = str(page_obj.get("title") or "").strip().lower()
                         if ptitle:
                             pages_by_title[ptitle] = page_obj
+
+            # Best-effort intro fetch when MediaWiki returns empty body extracts in multi-title query
+            if len(titles) > 1:
+                missing_extract_titles: list[str] = []
+                has_secondary_missing = False
+                for idx, hit in enumerate(ordered_hits):
+                    hit_title = str(hit["title"])
+                    hit_pageid = str(hit.get("pageid") or "")
+                    page_obj = pages_by_id.get(hit_pageid) or pages_by_title.get(hit_title.strip().lower(), {})
+                    if not str(page_obj.get("extract") or "").strip():
+                        missing_extract_titles.append(hit_title)
+                        if idx >= 1:
+                            has_secondary_missing = True
+
+                if has_secondary_missing and missing_extract_titles:
+                    sec_data, _, _, _ = self._request_json(
+                        client,
+                        ACTION_API_URL,
+                        params={
+                            "action": "query",
+                            "prop": "extracts",
+                            "explaintext": 1,
+                            "exintro": 1,
+                            "exchars": 1200,
+                            "exlimit": "max",
+                            "exsectionformat": "plain",
+                            "titles": "|".join(missing_extract_titles),
+                            "format": "json",
+                        },
+                    )
+                    if isinstance(sec_data, dict):
+                        sec_pages = sec_data.get("query", {}).get("pages", {})
+                        if isinstance(sec_pages, dict):
+                            for pid, sec_obj in sec_pages.items():
+                                if not isinstance(sec_obj, dict):
+                                    continue
+                                sec_extract = str(sec_obj.get("extract") or "").strip()
+                                if not sec_extract:
+                                    continue
+                                pid_str = str(pid)
+                                sec_title_key = str(sec_obj.get("title") or "").strip().lower()
+                                if pid_str in pages_by_id:
+                                    pages_by_id[pid_str]["extract"] = sec_extract
+                                elif sec_title_key in pages_by_title:
+                                    pages_by_title[sec_title_key]["extract"] = sec_extract
+                                else:
+                                    pages_by_id[pid_str] = sec_obj
+                                    if sec_title_key:
+                                        pages_by_title[sec_title_key] = sec_obj
 
             # Step 3: REST v1 summary enrichment for top hit (best-effort)
             top_title = titles[0]
@@ -272,10 +320,19 @@ class WikipediaTool(BaseTool):
                         canonical_url = desktop_url
                     if isinstance(rest_data.get("description"), str):
                         description = rest_data["description"].strip() or None
-                    if isinstance(rest_data.get("timestamp"), str) and len(rest_data["timestamp"]) >= 10:
-                        published_date = rest_data["timestamp"][:10]
+                    rest_ts = rest_data.get("timestamp")
+                    if isinstance(rest_ts, str) and len(rest_ts.strip()) >= 10:
+                        published_date = rest_ts.strip()[:10]
                     if not extract_text and isinstance(rest_data.get("extract"), str):
                         extract_text = rest_data["extract"].strip()
+
+                if published_date is None:
+                    hit_ts = hit.get("timestamp")
+                    touched_ts = page_obj.get("touched")
+                    if isinstance(hit_ts, str) and len(hit_ts.strip()) >= 10:
+                        published_date = hit_ts.strip()[:10]
+                    elif isinstance(touched_ts, str) and len(touched_ts.strip()) >= 10:
+                        published_date = touched_ts.strip()[:10]
 
                 snippet = extract_text or search_snippet
                 if len(snippet) > 3500:

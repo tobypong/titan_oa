@@ -44,7 +44,7 @@
     "required_facts": [
       "credit risk",
       "machine learning|deep learning|neural|gradient|ensemble",
-      "arxiv|paper|study|research"
+      "arxiv|openalex|doi|paper|study|research"
     ],
     "forbidden_claims": [
       "machine learning is illegal for credit scoring"
@@ -96,7 +96,7 @@
       "yield curve",
       "recession",
       "inversion|inverted|spread|10-year|t10y",
-      "arxiv|paper|study|research"
+      "arxiv|openalex|doi|paper|study|research"
     ],
     "forbidden_claims": [
       "yield curve inversions guarantee zero recessions"
@@ -228,7 +228,7 @@
     "required_facts": [
       "graph neural|gnn|graph",
       "fraud|money laundering|aml",
-      "arxiv|paper|study|model"
+      "arxiv|openalex|doi|paper|study|model"
     ],
     "forbidden_claims": [
       "graph neural networks cannot process transaction graphs"
@@ -244,7 +244,7 @@
     "required_facts": [
       "language model|llm",
       "financial|finance|sentiment|risk",
-      "arxiv|paper|study|research"
+      "arxiv|openalex|doi|paper|study|research"
     ],
     "forbidden_claims": [
       "llms are prohibited in academic finance"
@@ -276,7 +276,7 @@
     "required_facts": [
       "stress test",
       "systemic risk|systemic",
-      "arxiv|paper|study|research"
+      "arxiv|openalex|doi|paper|study|research"
     ],
     "forbidden_claims": [
       "stress testing was abolished in 2020"

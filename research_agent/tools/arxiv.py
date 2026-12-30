@@ -89,7 +89,7 @@ class ArxivTool(BaseTool):
     def __init__(
         self,
         client: httpx.Client | None = None,
-        timeout_s: float = 20.0,
+        timeout_s: float = 10.0,
         min_interval_s: float = 3.0,
         sleep_fn: Callable[[float], None] = time.sleep,
         clock_fn: Callable[[], float] = time.monotonic,

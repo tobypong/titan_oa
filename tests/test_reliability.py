@@ -11,18 +11,22 @@ from research_agent.models import ToolResult
 from research_agent.tools.arxiv import ArxivTool
 from research_agent.tools.base import BaseTool
 from research_agent.tools.fred import FredTool
+from research_agent.tools.openalex import OpenAlexTool
 from research_agent.tools.registry import ToolRegistry
 from research_agent.tools.reliability import (
+    DEFAULT_FALLBACK_MAP,
     CircuitBreaker,
     FaultInjector,
     ReliableToolExecutor,
     RetryPolicy,
+    _clean_academic_query,
 )
 from research_agent.tools.wikipedia import WikipediaTool
 from tests.conftest import (
     FakeClock,
     make_arxiv_transport,
     make_fred_transport,
+    make_openalex_transport,
     make_wikipedia_transport,
 )
 
@@ -50,7 +54,29 @@ from tests.conftest import (
 )
 def test_retry_policy_is_retryable(error_type: str | None, expected: bool) -> None:
     policy = RetryPolicy()
+    assert policy.max_retries == 2
+    assert policy.max_delay_s == 4.0
     assert policy.is_retryable(error_type) is expected
+
+
+def test_default_fallback_map_and_clean_academic_query() -> None:
+    assert DEFAULT_FALLBACK_MAP == {
+        "arxiv": ["openalex", "wikipedia"],
+        "openalex": ["wikipedia"],
+        "fred": ["wikipedia"],
+    }
+
+    assert (
+        _clean_academic_query('all:"credit risk" AND (ti:machine OR abs:learning) ANDNOT au:Smith cat:q-fin.RM')
+        == "credit risk machine learning Smith"
+    )
+    assert (
+        _clean_academic_query('co:journal jr:jbf rn:1234 id:2401.01234 "post-quantum" and banking or finance')
+        == "journal jbf 1234 2401.01234 post-quantum and banking or finance"
+    )
+    # Only cat: clause -> falls back to stripping prefix rather than returning empty string
+    assert _clean_academic_query("cat:q-fin.RM") == "q-fin.RM"
+    assert _clean_academic_query("   ") == ""
 
 
 def test_retry_policy_exponential_backoff_jitter_and_retry_after() -> None:
@@ -290,3 +316,93 @@ def test_executor_non_retryable_fault_does_not_retry() -> None:
     assert result.error_type == "parse_error"
     assert result.retries == 0
     assert sleeps == []
+
+
+def test_executor_arxiv_to_openalex_fallback_and_query_cleaning() -> None:
+    injector = FaultInjector()
+    injector.inject_fault("arxiv", "http_429")
+
+    oa_queries: list[dict[str, str]] = []
+
+    def on_oa_req(req: httpx.Request) -> None:
+        if "api.openalex.org" in str(req.url):
+            oa_queries.append(dict(req.url.params))
+
+    registry = ToolRegistry()
+    with (
+        httpx.Client(transport=make_arxiv_transport()) as arxiv_c,
+        httpx.Client(transport=make_openalex_transport(on_request=on_oa_req)) as oa_c,
+        httpx.Client(transport=make_wikipedia_transport()) as wiki_c,
+    ):
+        registry.register(ArxivTool(client=arxiv_c, min_interval_s=0.0))
+        registry.register(OpenAlexTool(client=oa_c))
+        registry.register(WikipediaTool(client=wiki_c))
+        executor = ReliableToolExecutor(
+            registry=registry,
+            retry_policy=RetryPolicy(max_retries=1, base_delay_s=0.01, jitter=0.0),
+            fault_injector=injector,
+            sleep_fn=lambda _: None,
+        )
+        result = executor.execute(
+            "arxiv",
+            {
+                "query": 'all:"credit risk" AND ti:transformers cat:q-fin.RM',
+                "max_results": 4,
+                "sort_by": "submittedDate",
+            },
+        )
+
+    assert result.success is True
+    assert result.tool_name == "openalex"
+    assert result.fallback_used is True
+    assert result.fallback_from == "arxiv"
+    assert result.raw_payload["primary_error_type"] == "http_429"
+    assert len(oa_queries) == 1
+    assert oa_queries[0]["search"] == "credit risk transformers"
+    assert oa_queries[0]["per-page"] == "4"
+    assert oa_queries[0]["sort"] == "publication_date:desc"
+    assert all(item.metadata.get("fallback_from") == "arxiv" for item in result.evidence)
+
+
+def test_executor_cascades_arxiv_to_openalex_to_wikipedia_when_both_fail() -> None:
+    injector = FaultInjector()
+    injector.inject_fault("arxiv", "http_503")
+    injector.inject_fault("openalex", "http_503")
+
+    wiki_queries: list[str] = []
+
+    def on_wiki_req(req: httpx.Request) -> None:
+        if req.url.params.get("list") == "search":
+            wiki_queries.append(req.url.params.get("srsearch", ""))
+
+    registry = ToolRegistry()
+    with (
+        httpx.Client(transport=make_arxiv_transport()) as arxiv_c,
+        httpx.Client(transport=make_openalex_transport()) as oa_c,
+        httpx.Client(transport=make_wikipedia_transport(on_request=on_wiki_req)) as wiki_c,
+    ):
+        registry.register(ArxivTool(client=arxiv_c, min_interval_s=0.0))
+        registry.register(OpenAlexTool(client=oa_c))
+        registry.register(WikipediaTool(client=wiki_c))
+        executor = ReliableToolExecutor(
+            registry=registry,
+            retry_policy=RetryPolicy(max_retries=1, base_delay_s=0.01, jitter=0.0),
+            fault_injector=injector,
+            sleep_fn=lambda _: None,
+        )
+        result = executor.execute(
+            "arxiv",
+            {"query": "all:post-quantum AND all:cryptography", "max_results": 5},
+        )
+
+    assert result.success is True
+    assert result.tool_name == "wikipedia"
+    assert result.fallback_used is True
+    assert result.fallback_from == "arxiv"
+    assert result.raw_payload["primary_error_type"] == "http_5xx"
+    attempts = result.raw_payload["fallback_attempts"]
+    assert len(attempts) == 1
+    assert attempts[0]["tool_name"] == "openalex"
+    assert attempts[0]["error_type"] == "http_5xx"
+    assert wiki_queries == ["post-quantum cryptography"]
+    assert all(item.metadata.get("fallback_from") == "arxiv" for item in result.evidence)

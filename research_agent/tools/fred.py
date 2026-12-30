@@ -196,6 +196,23 @@ FRED_SERIES_CATALOG: dict[str, dict[str, Any]] = {
 }
 
 _TOKEN_RE = re.compile(r"[a-z0-9]+")
+_ISO_DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
+
+
+def _clean_date_str(raw_val: Any) -> str | None:
+    if raw_val is None:
+        return None
+    cleaned = str(raw_val).strip()
+    return cleaned if cleaned else None
+
+
+def _validate_iso_date(date_str: str) -> date | None:
+    if not _ISO_DATE_RE.match(date_str):
+        return None
+    try:
+        return date.fromisoformat(date_str)
+    except ValueError:
+        return None
 
 
 def _subtract_months(dt: date, months: int) -> date:
@@ -280,8 +297,10 @@ def _http_status_error(status_code: int, headers: httpx.Headers) -> tuple[str, d
 def compute_fred_statistics(
     observations: list[tuple[str, float]],
     lookback_months: int = 24,
+    start_date: str | None = None,
+    end_date: str | None = None,
 ) -> dict[str, Any]:
-    """Compute exact 1Y and lookback summary stats from sorted (YYYY-MM-DD, float) pairs."""
+    """Compute exact 1Y, lookback, and optional historical window stats from (YYYY-MM-DD, float) pairs."""
     if not observations:
         return {}
 
@@ -324,7 +343,7 @@ def compute_fred_statistics(
         if date.fromisoformat(d_str) >= cutoff_lookback
     ]
 
-    return {
+    result: dict[str, Any] = {
         "latest_date": latest_date,
         "latest_value": latest_value,
         "prior_1y_date": prior_1y_date,
@@ -336,6 +355,66 @@ def compute_fred_statistics(
         "observation_count_total": len(ordered),
         "recent_observations": recent_observations,
     }
+
+    if start_date is not None or end_date is not None or lookback_months > 24:
+        if start_date is not None or end_date is not None:
+            window_obs = [
+                (d_str, val)
+                for d_str, val in ordered
+                if (start_date is None or d_str >= start_date)
+                and (end_date is None or d_str <= end_date)
+            ]
+        else:
+            window_obs = [
+                (d_str, val)
+                for d_str, val in ordered
+                if date.fromisoformat(d_str) >= cutoff_lookback
+            ]
+
+        if window_obs:
+            w_start_date, w_start_val = window_obs[0]
+            w_end_date, w_end_val = window_obs[-1]
+            change_abs = round(w_end_val - w_start_val, 6)
+            change_pct = (
+                round(((w_end_val - w_start_val) / abs(w_start_val)) * 100.0, 4)
+                if w_start_val != 0
+                else None
+            )
+            min_date, min_val = min(window_obs, key=lambda item: (item[1], item[0]))
+            max_date, max_val = max(window_obs, key=lambda item: (item[1], item[0]))
+            mean_val = round(sum(val for _, val in window_obs) / len(window_obs), 6)
+            window_stats: dict[str, Any] = {
+                "start_date": w_start_date,
+                "start_value": w_start_val,
+                "end_date": w_end_date,
+                "end_value": w_end_val,
+                "change_abs": change_abs,
+                "change_pct": change_pct,
+                "min_date": min_date,
+                "min_value": min_val,
+                "max_date": max_date,
+                "max_value": max_val,
+                "mean_value": mean_val,
+                "observation_count": len(window_obs),
+            }
+        else:
+            window_stats = {
+                "start_date": start_date,
+                "start_value": None,
+                "end_date": end_date,
+                "end_value": None,
+                "change_abs": None,
+                "change_pct": None,
+                "min_date": None,
+                "min_value": None,
+                "max_date": None,
+                "max_value": None,
+                "mean_value": None,
+                "observation_count": 0,
+            }
+        result["window_stats"] = window_stats
+
+    return result
 
 
 class FredTool(BaseTool):
@@ -362,7 +441,16 @@ class FredTool(BaseTool):
                 "type": "integer",
                 "default": 24,
                 "minimum": 1,
-                "description": "Lookback window in months for recent_observations (default 24)",
+                "maximum": 300,
+                "description": "Lookback window in months for recent_observations (1-300, default 24)",
+            },
+            "start_date": {
+                "type": ["string", "null"],
+                "description": "Optional inclusive window start date (YYYY-MM-DD) for historical comparisons",
+            },
+            "end_date": {
+                "type": ["string", "null"],
+                "description": "Optional inclusive window end date (YYYY-MM-DD) for historical comparisons",
             },
         },
     }
@@ -386,7 +474,7 @@ class FredTool(BaseTool):
             val = int(raw_val)
         except (TypeError, ValueError):
             val = 24
-        return max(1, val)
+        return max(1, min(300, val))
 
     def _resolve_series_id(self, safe_args: dict[str, Any]) -> tuple[str | None, str]:
         raw_sid = str(safe_args.get("series_id") or "").strip().upper()
@@ -402,9 +490,16 @@ class FredTool(BaseTool):
         safe_args = args if isinstance(args, dict) else {}
         lookback = self._safe_lookback(safe_args.get("lookback_months", 24))
         resolved_sid, raw_query = self._resolve_series_id(safe_args)
-        if resolved_sid:
-            return f"series={resolved_sid}|lookback={lookback}"
-        return f"query={raw_query.lower()}|lookback={lookback}"
+        start_str = _clean_date_str(safe_args.get("start_date"))
+        end_str = _clean_date_str(safe_args.get("end_date"))
+        base = (
+            f"series={resolved_sid}|lookback={lookback}"
+            if resolved_sid
+            else f"query={raw_query.lower()}|lookback={lookback}"
+        )
+        if start_str is not None or end_str is not None:
+            return f"{base}|start={start_str or ''}|end={end_str or ''}"
+        return base
 
     def _sanitize(self, text: str) -> str:
         return sanitize_secrets(text, [self.fred_api_key])
@@ -466,6 +561,7 @@ class FredTool(BaseTool):
         client: httpx.Client,
         series_id: str,
         lookback_months: int,
+        start_date: str | None = None,
     ) -> tuple[list[tuple[str, float]] | None, dict[str, Any], str | None, str | None, dict[str, Any] | None]:
         if self.fault_injector is not None:
             fault = self.fault_injector.consume_fault("fred_api")
@@ -478,9 +574,11 @@ class FredTool(BaseTool):
                     {"injected_fault": fault},
                 )
 
-        # Fetch at least max(lookback_months + 15, 36) months so 1Y stats always have >=15 months
+        # Fetch at least max(lookback_months + 15, 36) months and cover optional start_date
         fetch_months = max(lookback_months + 15, 36)
         obs_start = _subtract_months(date.today(), fetch_months).isoformat()
+        if start_date is not None and start_date < obs_start:
+            obs_start = start_date
 
         try:
             resp = client.get(
@@ -608,7 +706,46 @@ class FredTool(BaseTool):
         safe_args = args if isinstance(args, dict) else {}
         lookback_months = self._safe_lookback(safe_args.get("lookback_months", 24))
         series_id, raw_query = self._resolve_series_id(safe_args)
+        start_date = _clean_date_str(safe_args.get("start_date"))
+        end_date = _clean_date_str(safe_args.get("end_date"))
         canonical = self.canonical_key(safe_args)
+
+        start_dt: date | None = None
+        end_dt: date | None = None
+        if start_date is not None:
+            start_dt = _validate_iso_date(start_date)
+            if start_dt is None:
+                return ToolResult(
+                    tool_name=self.name,
+                    canonical_key=canonical,
+                    success=False,
+                    summary=f"FRED lookup failed: invalid start_date '{start_date}'.",
+                    error=f"start_date must be YYYY-MM-DD, got {start_date!r}",
+                    error_type="validation_error",
+                    latency_ms=round((time.perf_counter() - start) * 1000.0, 2),
+                )
+        if end_date is not None:
+            end_dt = _validate_iso_date(end_date)
+            if end_dt is None:
+                return ToolResult(
+                    tool_name=self.name,
+                    canonical_key=canonical,
+                    success=False,
+                    summary=f"FRED lookup failed: invalid end_date '{end_date}'.",
+                    error=f"end_date must be YYYY-MM-DD, got {end_date!r}",
+                    error_type="validation_error",
+                    latency_ms=round((time.perf_counter() - start) * 1000.0, 2),
+                )
+        if start_dt is not None and end_dt is not None and start_dt > end_dt:
+            return ToolResult(
+                tool_name=self.name,
+                canonical_key=canonical,
+                success=False,
+                summary=f"FRED lookup failed: start_date ({start_date}) is after end_date ({end_date}).",
+                error=f"start_date ({start_date}) must be <= end_date ({end_date})",
+                error_type="validation_error",
+                latency_ms=round((time.perf_counter() - start) * 1000.0, 2),
+            )
 
         if not series_id and not raw_query:
             return ToolResult(
@@ -659,6 +796,8 @@ class FredTool(BaseTool):
 
             assert series_id is not None
             canonical = f"series={series_id}|lookback={lookback_months}"
+            if start_date is not None or end_date is not None:
+                canonical = f"{canonical}|start={start_date or ''}|end={end_date or ''}"
 
             fallback_chain: list[str] = []
             fred_api_error: str | None = None
@@ -667,7 +806,7 @@ class FredTool(BaseTool):
 
             if self.fred_api_key:
                 obs_api, meta_api, api_err_type, api_err_msg, _ = self._fetch_api_observations(
-                    client, series_id, lookback_months
+                    client, series_id, lookback_months, start_date=start_date
                 )
                 if obs_api is not None:
                     observations = obs_api
@@ -704,7 +843,12 @@ class FredTool(BaseTool):
                     )
                 observations = obs_csv
 
-            stats = compute_fred_statistics(observations, lookback_months=lookback_months)
+            stats = compute_fred_statistics(
+                observations,
+                lookback_months=lookback_months,
+                start_date=start_date,
+                end_date=end_date,
+            )
             catalog_entry = FRED_SERIES_CATALOG.get(series_id, {})
             title = str(
                 api_series_meta.get("title")
@@ -754,6 +898,50 @@ class FredTool(BaseTool):
                 f"Recent observations: {tail_preview}."
             )
 
+            window_stats = stats.get("window_stats")
+            if isinstance(window_stats, dict):
+                if window_stats.get("observation_count", 0) > 0:
+                    w_chg_abs = window_stats["change_abs"]
+                    w_chg_pct = window_stats["change_pct"]
+                    w_chg_str = f"{w_chg_abs:+.4g}" + (
+                        f" ({w_chg_pct:+.2f}%)" if w_chg_pct is not None else ""
+                    )
+                    window_summary = (
+                        f"Window ({window_stats['start_date']} to {window_stats['end_date']}, "
+                        f"n={window_stats['observation_count']}): "
+                        f"start={window_stats['start_value']}, end={window_stats['end_value']}, "
+                        f"change={w_chg_str}, min={window_stats['min_value']} ({window_stats['min_date']}), "
+                        f"max={window_stats['max_value']} ({window_stats['max_date']}), "
+                        f"mean={window_stats['mean_value']}."
+                    )
+                    ordered_obs = sorted(observations, key=lambda item: item[0])
+                    if start_date is not None or end_date is not None:
+                        w_obs = [
+                            (d_str, val)
+                            for d_str, val in ordered_obs
+                            if (start_date is None or d_str >= start_date)
+                            and (end_date is None or d_str <= end_date)
+                        ]
+                    else:
+                        cutoff_lb = _subtract_months(date.fromisoformat(latest_date), max(1, lookback_months))
+                        w_obs = [
+                            (d_str, val)
+                            for d_str, val in ordered_obs
+                            if date.fromisoformat(d_str) >= cutoff_lb
+                        ]
+                    if len(w_obs) <= 6:
+                        milestones = w_obs
+                    else:
+                        idxs = sorted({round(i * (len(w_obs) - 1) / 5) for i in range(6)})
+                        milestones = [w_obs[i] for i in idxs]
+                    milestone_str = ", ".join(f"{d_str}={val}" for d_str, val in milestones)
+                    snippet = f"{snippet} {window_summary} Window milestones: {milestone_str}."
+                else:
+                    snippet = (
+                        f"{snippet} Window ({start_date or '...'} to {end_date or '...'}): "
+                        "0 observations found in requested window."
+                    )
+
             canonical_url = f"{FRED_SERIES_PAGE_BASE}/{series_id}"
             metadata = self._sanitize_obj(
                 {
@@ -769,6 +957,7 @@ class FredTool(BaseTool):
                     "min_12m": min_12m,
                     "max_12m": max_12m,
                     "fallback_chain": fallback_chain,
+                    **({"window_stats": window_stats} if window_stats is not None else {}),
                     **({"fred_api_error": fred_api_error} if fred_api_error else {}),
                 }
             )

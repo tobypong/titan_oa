@@ -13,6 +13,7 @@ from research_agent.llm.factory import create_llm_provider, resolve_provider_nam
 from research_agent.orchestrator import ResearchAgent
 from research_agent.tools.arxiv import ArxivTool
 from research_agent.tools.fred import FredTool
+from research_agent.tools.openalex import OpenAlexTool
 from research_agent.tools.registry import ToolRegistry
 from research_agent.tools.reliability import ReliableToolExecutor
 from research_agent.tools.wikipedia import WikipediaTool
@@ -27,10 +28,11 @@ def _configure_stdio_utf8() -> None:
 
 
 def build_default_registry(config: Config) -> ToolRegistry:
-    """Register the default domain tools (wikipedia, arxiv, fred)."""
+    """Register the default domain tools (wikipedia, arxiv, openalex, fred)."""
     registry = ToolRegistry()
     registry.register(WikipediaTool(timeout_s=config.http_timeout_s))
-    registry.register(ArxivTool(timeout_s=config.http_timeout_s))
+    registry.register(ArxivTool(timeout_s=min(config.http_timeout_s, 10.0)))
+    registry.register(OpenAlexTool(timeout_s=min(config.http_timeout_s, 15.0)))
     registry.register(
         FredTool(
             fred_api_key=config.fred_api_key,

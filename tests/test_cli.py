@@ -31,13 +31,14 @@ def test_cli_list_tools_text_and_json(capsys: pytest.CaptureFixture[str], monkey
     assert rc_text == 0
     assert "wikipedia" in out_text
     assert "arxiv" in out_text
+    assert "openalex" in out_text
     assert "fred" in out_text
 
     rc_json = cli_agent.main(["--list-tools", "--json"])
     out_json = capsys.readouterr().out
     assert rc_json == 0
     parsed = json.loads(out_json)
-    assert [item["name"] for item in parsed] == ["wikipedia", "arxiv", "fred"]
+    assert [item["name"] for item in parsed] == ["wikipedia", "arxiv", "openalex", "fred"]
 
 
 def test_cli_end_to_end_and_trace_inspection(

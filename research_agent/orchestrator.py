@@ -26,13 +26,17 @@ from research_agent.tracing import TraceStore
 
 _CITATION_GROUP_RE = re.compile(r"\[(\d{1,2}(?:\s*,\s*\d{1,2})*)\](?!\()")
 _URL_RE = re.compile(r"https?://[^\s<>\"']+")
+_SOURCES_HEADING_RE = re.compile(r"(?im)^##\s+Sources\s*$")
+_NEXT_H2_RE = re.compile(r"(?m)^##\s+")
+_SOURCE_ENTRY_START_RE = re.compile(r"^\s*(?:[-*]\s+)?\[\d{1,2}\](?!\()(?:\s|$)")
+_SOURCE_ENTRY_SPLIT_RE = re.compile(r"(?:^|(?<=\s))(?:[-*]\s+)?(?=\[\d{1,2}\](?!\()(?:\s|$))")
 _VALID_MODES = frozenset({"multi-step", "single-pass"})
 _VALID_ACTIONS = frozenset({"call_tool", "synthesize", "refuse"})
 
 PLANNER_SCHEMA_HINT = """{
   "action": "call_tool" | "synthesize" | "refuse",
   "reasoning": "Brief rationale for this decision",
-  "tool_name": "wikipedia" | "arxiv" | "fred" | null,
+  "tool_name": "wikipedia" | "arxiv" | "openalex" | "fred" | null,
   "tool_args": {} | null,
   "refusal_reason": "string | null"
 }"""
@@ -50,6 +54,53 @@ def _normalize_url(url: str) -> str:
     while cleaned.endswith(")") and cleaned.count(")") > cleaned.count("("):
         cleaned = cleaned[:-1].rstrip(".,;:!?\"']")
     return cleaned.rstrip("/")
+
+
+def _evidence_dedup_key(item: EvidenceItem) -> tuple[str, ...]:
+    url = (item.url or "").strip()
+    if url:
+        return ("url", _normalize_url(url))
+    identifier = (item.identifier or "").strip()
+    source_type = (item.source_type or "").strip().lower()
+    if identifier:
+        return ("id", source_type, identifier.lower())
+    title = " ".join((item.title or "").lower().split())
+    return ("title", source_type, title)
+
+
+def _normalize_sources_markdown(answer: str) -> str:
+    """Ensure [n] entries under ## Sources are formatted as individual '- [n] ...' lines."""
+    if not answer:
+        return answer
+    heading_match = _SOURCES_HEADING_RE.search(answer)
+    if heading_match is None:
+        return answer
+
+    body_start = heading_match.end()
+    next_heading = _NEXT_H2_RE.search(answer, pos=body_start)
+    body_end = next_heading.start() if next_heading is not None else len(answer)
+
+    prefix = answer[:body_start]
+    sources_body = answer[body_start:body_end]
+    suffix = answer[body_end:]
+
+    normalized_lines: list[str] = []
+    for raw_line in sources_body.splitlines():
+        stripped = raw_line.strip()
+        if _SOURCE_ENTRY_START_RE.match(stripped):
+            parts = [p.strip() for p in _SOURCE_ENTRY_SPLIT_RE.split(stripped) if p.strip()]
+            for part in parts:
+                if re.match(r"^\[\d{1,2}\](?!\()", part):
+                    normalized_lines.append(f"- {part}")
+                else:
+                    normalized_lines.append(part)
+        else:
+            normalized_lines.append(raw_line)
+
+    rebuilt_body = "\n".join(normalized_lines)
+    if sources_body.endswith("\n") and not rebuilt_body.endswith("\n"):
+        rebuilt_body += "\n"
+    return f"{prefix}{rebuilt_body}{suffix}"
 
 
 def verify_citations(
@@ -126,6 +177,7 @@ class AgentState:
     evidence_store: list[EvidenceItem] = field(default_factory=list)
     seen_calls: dict[tuple[str, str], ToolResult] = field(default_factory=dict)
     steps: list[StepTrace] = field(default_factory=list)
+    step_evidence_counts: dict[int, tuple[int, int]] = field(default_factory=dict)
 
 
 class ResearchAgent:
@@ -153,6 +205,18 @@ class ResearchAgent:
             self.config.groq_api_key,
             self.config.fred_api_key,
         )
+
+    def _get_circuit_state(self, tool_name: str | None) -> str | None:
+        if not tool_name:
+            return None
+        get_cb = getattr(self.executor, "get_circuit_breaker", None)
+        if not callable(get_cb):
+            return None
+        cb = get_cb(tool_name)
+        if cb is None:
+            return None
+        state_val = getattr(cb, "state", None)
+        return str(state_val) if state_val else None
 
     def _build_planner_prompts(
         self,
@@ -183,6 +247,18 @@ class ResearchAgent:
             "travel itineraries, cooking recipes, sports scores, celebrity gossip, creative fiction), "
             "return action='refuse' with a polite refusal_reason explaining the research scope.\n\n"
             f"{mode_guidance}\n\n"
+            "Tool routing & multi-step discipline:\n"
+            "- wikipedia: conceptual, regulatory, institutional, and historical context.\n"
+            "- fred: U.S. macro/banking quantitative series (UNRATE, FEDFUNDS, WALCL, T10Y2Y, "
+            "T10Y3M, CPIAUCSL, GDPC1); use larger lookback_months (up to 300) or "
+            "start_date/end_date (YYYY-MM-DD) for historical multi-year comparisons (e.g., 2008 vs. 2020).\n"
+            "- arxiv / openalex: academic research papers (openalex provides peer-reviewed DOIs, "
+            "citation counts, and abstracts, and serves as fast fallback when arxiv is unavailable).\n"
+            "- Multi-part or comparative queries: gather complementary evidence across distinct tools "
+            "before calling 'synthesize'.\n"
+            "- Error & circuit-breaker policy: if a tool fails, falls back, or its circuit breaker is "
+            "OPEN, do NOT retry that broken tool with tweaked parameters (such as sort_by or max_results); "
+            "pivot to a healthy complementary tool or 'synthesize'.\n\n"
             "Available tools:\n"
             f"{tools_desc}\n\n"
             "Respond strictly with a single JSON object matching:\n"
@@ -192,7 +268,7 @@ class ResearchAgent:
         )
 
         history_lines: list[str] = []
-        for st in state.steps:
+        for idx, st in enumerate(state.steps):
             if st.decision == "duplicate_blocked" and st.tool_call is not None:
                 history_lines.append(
                     f"- Step {st.step_index} [DUPLICATE_BLOCKED]: {st.tool_call.tool_name}("
@@ -202,11 +278,40 @@ class ResearchAgent:
             elif st.decision == "call_tool" and st.tool_call is not None and st.tool_result is not None:
                 tr = st.tool_result
                 status_tag = "OK" if tr.success else f"FAILED ({tr.error_type})"
-                fb_note = f" [fallback from {tr.fallback_from}]" if tr.fallback_used else ""
+                requested_tool = tr.fallback_from or st.tool_call.tool_name
+                cb_state = self._get_circuit_state(requested_tool)
+
+                fb_note = ""
+                if tr.fallback_used:
+                    fb_parts = [f"fallback from {tr.fallback_from} -> {tr.tool_name}"]
+                    if isinstance(tr.raw_payload, dict):
+                        primary_err_type = str(tr.raw_payload.get("primary_error_type") or "").strip()
+                        if primary_err_type:
+                            fb_parts.append(f"primary_error={primary_err_type}")
+                    if cb_state == "OPEN":
+                        fb_parts.append(
+                            f"{requested_tool} circuit=OPEN — do NOT call {requested_tool} again"
+                        )
+                    fb_note = f" [{'; '.join(fb_parts)}]"
+                elif not tr.success and cb_state == "OPEN":
+                    fb_note = f" [circuit=OPEN — do NOT call {requested_tool} again]"
+
                 err_note = f" Error: {tr.error}" if (not tr.success and tr.error) else ""
+                dup_note = ""
+                counts = state.step_evidence_counts.get(idx)
+                if tr.success and counts is not None:
+                    added_count, skipped_count = counts
+                    if added_count == 0 and skipped_count > 0:
+                        dup_note = (
+                            f" (0 new evidence items ({skipped_count} duplicate(s) skipped) "
+                            "— choose a different query/tool or synthesize)"
+                        )
+                    elif skipped_count > 0:
+                        dup_note = f" ({added_count} new, {skipped_count} duplicate(s) skipped)"
+
                 history_lines.append(
                     f"- Step {st.step_index} [{status_tag}{fb_note}]: {tr.tool_name}"
-                    f"({st.tool_call.arguments}) -> {tr.summary}{err_note}"
+                    f"({st.tool_call.arguments}) -> {tr.summary}{dup_note}{err_note}"
                 )
             else:
                 history_lines.append(f"- Step {st.step_index} [{st.decision}]: {st.reasoning}")
@@ -253,8 +358,8 @@ class ResearchAgent:
                 "- Explicitly separate your synthesis/interpretation and source/data limitations "
                 "(e.g., fallback sources used, missing dates, preprint status) from retrieved facts.\n\n"
                 "## Sources\n"
-                "- Numbered list matching [1]..[N] with Title, Identifier, Published Date (if available), "
-                "and exact canonical URL."
+                "- Format each entry as a Markdown bullet list item on its own line matching [1]..[N], "
+                "e.g. `- [1] Title — Identifier, Published Date (if available), exact canonical URL`."
             )
 
         step_caveats: list[str] = []
@@ -309,12 +414,29 @@ class ResearchAgent:
             "No external sources consulted (out-of-scope query)."
         )
 
-    def _append_evidence(self, state: AgentState, result: ToolResult) -> None:
+    def _append_evidence(self, state: AgentState, result: ToolResult) -> tuple[int, int]:
         if not result.success or not result.evidence:
-            return
+            return (0, 0)
+        existing_by_key: dict[tuple[str, ...], EvidenceItem] = {
+            _evidence_dedup_key(existing): existing for existing in state.evidence_store
+        }
+        added_count = 0
+        skipped_count = 0
         for item in result.evidence:
+            key = _evidence_dedup_key(item)
+            existing = existing_by_key.get(key)
+            if existing is not None:
+                incoming_date = (item.published_date or "").strip() if isinstance(item.published_date, str) else item.published_date
+                existing_date = (existing.published_date or "").strip() if isinstance(existing.published_date, str) else existing.published_date
+                if not existing_date and incoming_date:
+                    existing.published_date = incoming_date
+                skipped_count += 1
+                continue
+            existing_by_key[key] = item
             item.id = str(len(state.evidence_store) + 1)
             state.evidence_store.append(item)
+            added_count += 1
+        return (added_count, skipped_count)
 
     def _dispatch_tool_call(
         self,
@@ -349,12 +471,14 @@ class ResearchAgent:
             state.seen_calls[(clean_name, ck)] = result
             if result.canonical_key and result.canonical_key != ck:
                 state.seen_calls[(clean_name, result.canonical_key)] = result
+            if result.fallback_used and result.tool_name:
+                state.seen_calls[(result.tool_name, result.canonical_key)] = result
         else:
             t0 = time.perf_counter()
             result = self.executor.execute(clean_name, safe_args)
             exec_ms = (time.perf_counter() - t0) * 1000.0
 
-        self._append_evidence(state, result)
+        added_count, skipped_count = self._append_evidence(state, result)
         step = StepTrace(
             step_index=step_index,
             reasoning=reasoning,
@@ -364,6 +488,7 @@ class ResearchAgent:
             latency_ms=round(planner_latency_ms + exec_ms, 2),
         )
         state.steps.append(step)
+        state.step_evidence_counts[len(state.steps) - 1] = (added_count, skipped_count)
         return step
 
     def _validate_planner_plan(self, parsed: Any) -> dict[str, Any]:
@@ -377,7 +502,10 @@ class ResearchAgent:
             )
         action = str(parsed.get("action") or "").strip()
         if action not in _VALID_ACTIONS:
-            if self.tool_registry.get(action) is not None or action in {"wikipedia", "arxiv", "fred"}:
+            if (
+                self.tool_registry.get(action) is not None
+                or action in {"wikipedia", "arxiv", "openalex", "fred"}
+            ):
                 normalized = dict(parsed)
                 normalized["tool_name"] = normalized.get("tool_name") or action
                 normalized["action"] = "call_tool"
@@ -528,7 +656,7 @@ class ResearchAgent:
                     temperature=0.1,
                 )
                 _record_usage(synth_resp.model, synth_resp.input_tokens, synth_resp.output_tokens)
-                final_answer = synth_resp.text
+                final_answer = _normalize_sources_markdown(synth_resp.text)
                 if effective_mode == "single-pass":
                     status = "completed"
                 elif synthesized_early:
