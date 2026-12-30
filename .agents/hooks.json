@@ -1,0 +1,19 @@
+{
+  "prompt-logger": {
+    "enabled": true,
+    "PreInvocation": [
+      {
+        "type": "command",
+        "command": "\"C:\\Python313\\python.exe\" -X utf8 log_prompts.py",
+        "timeout": 15
+      }
+    ],
+    "Stop": [
+      {
+        "type": "command",
+        "command": "\"C:\\Python313\\python.exe\" -X utf8 log_prompts.py",
+        "timeout": 15
+      }
+    ]
+  }
+}

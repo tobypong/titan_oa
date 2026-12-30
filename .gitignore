@@ -1,0 +1,30 @@
+# Prompt logger runtime state & error log (do not commit)
+.agents/.prompt_log_state.json
+.agents/.prompt_log_errors.log
+
+# Environment & secrets
+.env
+.env.local
+.env.*.local
+
+# Python environments & caches
+.venv/
+venv/
+env/
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# Runtime traces (generated per run)
+traces/*.db
+traces/*.db-wal
+traces/*.db-shm
+traces/*.json
+
+# OS / editor
+.DS_Store
+Thumbs.db
