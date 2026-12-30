@@ -162,8 +162,12 @@ python agent.py "How did the Fed respond to 2008 vs COVID-19?" --mode single-pas
 # Override provider, model, max steps, confidence threshold, or trace directory
 python agent.py "Explain yield curve inversions" --provider gemini --model gemini-3.1-flash-lite --max-steps 8 --confidence-threshold 0.85 --traces-dir traces
 
-# Machine-readable JSON output with claim-level semantic grounding audit
-python agent.py "What is Basel III?" --verify --json
+# Machine-readable JSON output (claim-level GroundingVerifier + auto-revision run by default)
+python agent.py "What is Basel III?" --json
+
+# Skip semantic verifier or keep audit-only without auto-revision
+python agent.py "What is Basel III?" --no-verify
+python agent.py "What is Basel III?" --no-auto-revise
 
 # Launch the zero-key Local Trace Visualizer Web UI
 python trace_ui.py
@@ -183,7 +187,8 @@ python agent.py --show-trace 184f751aef85
 | `--max-steps` | `10` (from config) | Maximum planning steps in `multi-step` mode (`>= 1`) |
 | `--confidence-threshold` | `0.80` (from config) | Minimum planner confidence (`0.0–1.0`) required before synthesizing in `multi-step` mode |
 | `--traces-dir` | `traces` (from config) | Directory for SQLite (`traces.db`) and per-run JSON files |
-| `--verify` | `False` | Run post-synthesis `GroundingVerifier` claim-level semantic audit and attach `grounding_audit` |
+| `--verify` / `--no-verify` | `True` | Run post-synthesis `GroundingVerifier` claim-level semantic audit and attach `grounding_audit` (use `--no-verify` to skip) |
+| `--auto-revise` / `--no-auto-revise` | `True` | Run a single revision + re-audit pass when `GroundingVerifier` flags unsupported claims (use `--no-auto-revise` to audit only) |
 | `--verbose` | `False` | Print step decisions, tool arguments, retry counts, and fallback flags |
 | `--json` | `False` | Emit full machine-readable `AgentResponse` JSON (also works with `--list-tools`, `--list-traces`, `--show-trace`) |
 | `--list-traces` | `False` | List the 20 most recent stored run traces |
@@ -193,7 +198,7 @@ python agent.py --show-trace 184f751aef85
 ### Running Tests & Evaluation Scripts
 
 ```bash
-# Offline unit & integration test suite (142 tests)
+# Offline unit & integration test suite (144 tests)
 pytest -v
 
 # Run all 8 reference questions + export sample traces + Q4/Q6 A/B comparison
@@ -507,12 +512,12 @@ Executed against live `gemini/gemini-3-flash-preview` and live tools comparing N
 
 ---
 
-### C. Claim-Level Grounding Verifier (`research_agent/verifier.py` & `--verify`)
+### C. Claim-Level Grounding Verifier (`research_agent/verifier.py`, Enabled by Default)
 
-Beyond syntactic `[n]` and URL validation (`verify_citations()`), `GroundingVerifier` (`research_agent/verifier.py`) performs a standalone, read-only **semantic entailment audit** on synthesized answers:
+Beyond syntactic `[n]` and URL validation (`verify_citations()`), `GroundingVerifier` (`research_agent/verifier.py`) performs a standalone, read-only **semantic entailment audit** on synthesized answers — **enabled by default** in `agent.py` (opt out via `--no-verify` or audit-only via `--no-auto-revise`):
 
 - **How it works:** `extract_answer_section()` isolates `## Answer`, and the verifier extracts every atomic factual claim alongside its cited `[n]` IDs and checks numbers, dates, directionality, and attributions against `<untrusted_evidence>` (`supported` | `partially_supported` | `unsupported`).
-- **On-demand CLI auditing (`--verify`):** Running `python agent.py "What is Basel III?" --verify --json` (`run_id=01ca9a082e1f`) attaches `grounding_audit` directly to the CLI response and `trace.metadata` (`status="completed"`, `passed=true`, `7/7` claims supported, `support_ratio=1.0`, `1919.2 ms`).
+- **Single-pass auto-revision (`--auto-revise`, default `True`):** When any claim is flagged `unsupported`, `ResearchAgent.run()` runs a single `revise_unsupported()` pass strictly over the cited evidence, re-runs `verify_citations()` and source compaction, and re-audits the revised answer. Both `initial_grounding_audit` and final `grounding_audit` (plus `grounding_revised`) are recorded in `trace.metadata`.
 - **Cross-family batch auditing (`evals/run_verifier_audit.py`):** In `auto` mode, `build_auditor_providers()` prefers a cross-family auditor (`groq` when auditing `gemini` outputs) and automatically falls back to `gemini` with retry/fallback handling if Groq rejects or is unavailable.
 
 #### Saved Reference Grounding Audit (`outputs/grounding_audit_report.json`, `2026-12-30T08:40:22Z`)
@@ -550,5 +555,5 @@ Full per-claim verdicts and rationales are saved in [`outputs/grounding_audit_re
 - **Deeper Primary-Source Domain Retrieval:** SEC EDGAR (`10-K`/`8-K` filings), BIS/Basel Committee PDFs, and FOMC statement indexing via a local vector/BM25 RAG store.
 - **Persistent Cross-Run Circuit Breaker & Response Cache:** Persist `CircuitBreaker` state (`state`, `opened_at`, `failure_count`) and short-TTL tool response caches in SQLite (`traces/traces.db`) so repeated CLI runs skip known rate-limited endpoints immediately.
 - **Async Parallel Tool Execution (`httpx.AsyncClient`):** Execute independent tool calls concurrently inside a single ReAct step (`asyncio.gather`) to reduce cross-tool synthesis latency.
-- **Automated Retry-with-Correction on Grounding Failures:** Feed flagged claims from `GroundingVerifier` (`unsupported` / `partially_supported`) into an optional corrective synthesis pass when `--verify` detects an unsupported claim.
+- **Cross-Family Live Verifier Routing by Default:** Route `GroundingVerifier` automatically to a distinct model family (e.g., Groq or local Ollama auditing Gemini) during live CLI runs to reduce correlated same-model blind spots.
 - **Provider-Aware Context Budget & Rolling Compaction:** Add a configurable token/character budget in `_build_synthesis_prompts()` (e.g., proportional per-snippet capping or rolling extractive compaction when total synthesis context exceeds a provider's safe TPM/context ceiling).

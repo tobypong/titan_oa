@@ -18,7 +18,6 @@ from research_agent.tools.registry import ToolRegistry
 from research_agent.tools.reliability import ReliableToolExecutor
 from research_agent.tools.wikipedia import WikipediaTool
 from research_agent.tracing import TraceStore
-from research_agent.verifier import GroundingVerifier
 
 
 def _configure_stdio_utf8() -> None:
@@ -94,9 +93,15 @@ def _build_parser() -> argparse.ArgumentParser:
     )
     parser.add_argument(
         "--verify",
-        action="store_true",
-        default=False,
-        help="Run optional post-synthesis claim-level GroundingVerifier audit (off by default)",
+        action=argparse.BooleanOptionalAction,
+        default=True,
+        help="Run post-synthesis claim-level GroundingVerifier audit (default: enabled; use --no-verify to skip)",
+    )
+    parser.add_argument(
+        "--auto-revise",
+        action=argparse.BooleanOptionalAction,
+        default=True,
+        help="Automatically run a single revision pass if GroundingVerifier flags unsupported claims (default: enabled; use --no-auto-revise to audit only)",
     )
     parser.add_argument(
         "--traces-dir",
@@ -298,30 +303,21 @@ def main(argv: Sequence[str] | None = None) -> int:
             mode=args.mode,
             max_steps=args.max_steps,
             confidence_threshold=args.confidence_threshold,
+            verify_grounding=args.verify,
+            auto_revise=args.auto_revise,
         )
     except (LLMError, ValueError) as exc:
         print(f"Error: {sanitize_secrets(str(exc), secrets)}", file=sys.stderr)
         return 1
 
-    audit = None
-    if args.verify:
-        try:
-            audit = GroundingVerifier(llm_provider).verify(
-                response.query,
-                response.answer,
-                response.evidence,
-                out_of_scope=response.out_of_scope,
-            )
-        except (LLMError, ValueError) as exc:
-            print(f"Error: {sanitize_secrets(str(exc), secrets)}", file=sys.stderr)
-            return 1
-        response.trace.metadata["grounding_audit"] = audit.to_dict()
-        trace_store.save_trace(response.trace)
+    audit = response.trace.metadata.get("grounding_audit")
+    revised = bool(response.trace.metadata.get("grounding_revised"))
+    audit_err = response.trace.metadata.get("grounding_audit_error")
 
     if args.json_output:
         payload = response.to_dict()
         if audit is not None:
-            payload["grounding_audit"] = audit.to_dict()
+            payload["grounding_audit"] = audit
         print(json.dumps(payload, indent=2, ensure_ascii=False))
         return 0
 
@@ -345,19 +341,35 @@ def main(argv: Sequence[str] | None = None) -> int:
                     f"fallback={st.tool_result.fallback_used}"
                 )
             print(f"  step {st.step_index} [{st.decision}]: {tc_str}{tr_str}")
-        if audit is not None:
+        if isinstance(audit, dict):
             print(
-                f"[Grounding Audit] passed={audit.passed} | claims={audit.total_claims} | "
-                f"supported={audit.supported_claims} | unsupported={audit.unsupported_claims} | "
-                f"support_ratio={audit.support_ratio}"
+                f"[Grounding Audit] passed={audit.get('passed')} | claims={audit.get('total_claims')} | "
+                f"supported={audit.get('supported_claims')} | unsupported={audit.get('unsupported_claims')} | "
+                f"support_ratio={audit.get('support_ratio')} | revised={revised}"
             )
+        elif audit_err:
+            print(f"[Grounding Audit] warning: skipped due to error: {audit_err}")
         print()
+
+    audit_suffix = ""
+    if isinstance(audit, dict):
+        if audit.get("passed"):
+            rev_note = " (revised)" if revised else ""
+            audit_suffix = (
+                f" | Audit: PASS ({audit.get('supported_claims')}/{audit.get('total_claims')}){rev_note}"
+            )
+        else:
+            audit_suffix = (
+                f" | Audit: FAIL ({audit.get('unsupported_claims')} unsupported)"
+            )
+    elif audit_err:
+        audit_suffix = " | Audit: ERROR"
 
     print(response.answer)
     print(
         f"\n---\nRun ID: {response.run_id} | Mode: {response.mode} | "
-        f"Status: {response.trace.status} | Grounded: {response.citation_verification.grounded_ratio} | "
-        f"Latency: {response.trace.total_latency_ms} ms"
+        f"Status: {response.trace.status} | Grounded: {response.citation_verification.grounded_ratio}"
+        f"{audit_suffix} | Latency: {response.trace.total_latency_ms} ms"
     )
     return 0
 

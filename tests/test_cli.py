@@ -69,6 +69,16 @@ def test_cli_end_to_end_and_trace_inspection(
                     "tool_args": {"query": "Basel III", "max_results": 1},
                 },
                 {"action": "synthesize", "reasoning": "Done."},
+                {
+                    "claims": [
+                        {
+                            "claim": "Basel III sets capital adequacy rules.",
+                            "cited_ids": ["1"],
+                            "verdict": "supported",
+                            "rationale": "Matches [1].",
+                        }
+                    ]
+                },
             ],
             text_responses=[
                 "## Answer\nBasel III sets capital adequacy rules [1].\n\n"
@@ -90,6 +100,9 @@ def test_cli_end_to_end_and_trace_inspection(
     traces = store.list_traces()
     assert len(traces) == 1
     run_id = traces[0]["run_id"]
+    saved_trace = store.get_trace(run_id)
+    assert saved_trace is not None
+    assert saved_trace["metadata"]["grounding_audit"]["passed"] is True
 
     # --list-traces
     rc_list = cli_agent.main(["--list-traces", "--traces-dir", str(tmp_traces_dir)])
@@ -154,3 +167,124 @@ def test_cli_invalid_confidence_threshold_exits_1(
     captured = capsys.readouterr()
     assert rc == 1
     assert "confidence-threshold" in captured.err
+
+
+def test_cli_default_verify_and_auto_revise_fixes_unsupported_claim(
+    tmp_traces_dir: Path,
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(cli_agent, "load_config", lambda: Config(traces_dir=str(tmp_traces_dir)))
+
+    with httpx.Client(transport=make_wikipedia_transport()) as wiki_c:
+        def fake_registry(cfg: Config) -> ToolRegistry:
+            reg = ToolRegistry()
+            reg.register(WikipediaTool(client=wiki_c))
+            return reg
+
+        fake_llm = FakeLLMProvider(
+            json_responses=[
+                {
+                    "action": "call_tool",
+                    "reasoning": "Look up Basel III on Wikipedia.",
+                    "tool_name": "wikipedia",
+                    "tool_args": {"query": "Basel III", "max_results": 1},
+                },
+                {"action": "synthesize", "reasoning": "Done."},
+                {
+                    "claims": [
+                        {
+                            "claim": "Basel III requires 25% CET1 capital.",
+                            "cited_ids": ["1"],
+                            "verdict": "unsupported",
+                            "rationale": "Source [1] states 4.5% CET1, not 25%.",
+                        }
+                    ]
+                },
+                {
+                    "claims": [
+                        {
+                            "claim": "Basel III requires 4.5% CET1 capital.",
+                            "cited_ids": ["1"],
+                            "verdict": "supported",
+                            "rationale": "Matches source [1].",
+                        }
+                    ]
+                },
+            ],
+            text_responses=[
+                "## Answer\nBasel III requires 25% CET1 capital [1].\n\n"
+                "## Analysis & Caveats\nInitial draft.\n\n"
+                "## Sources\n- [1] Basel III — https://en.wikipedia.org/wiki/Basel_III",
+                "## Answer\nBasel III requires 4.5% CET1 capital [1].\n\n"
+                "## Analysis & Caveats\nRevised to match source.\n\n"
+                "## Sources\n- [1] Basel III — https://en.wikipedia.org/wiki/Basel_III",
+            ],
+        )
+
+        monkeypatch.setattr(cli_agent, "build_default_registry", fake_registry)
+        monkeypatch.setattr(cli_agent, "create_llm_provider", lambda cfg: fake_llm)
+
+        rc = cli_agent.main(["What is Basel III?", "--traces-dir", str(tmp_traces_dir)])
+        stdout = capsys.readouterr().out
+        assert rc == 0
+        assert "4.5% CET1" in stdout
+        assert "25% CET1" not in stdout
+        assert "Audit: PASS (1/1) (revised)" in stdout
+
+    store = TraceStore(tmp_traces_dir)
+    traces = store.list_traces()
+    assert len(traces) == 1
+    saved = store.get_trace(traces[0]["run_id"])
+    assert saved is not None
+    assert saved["metadata"]["grounding_revised"] is True
+    assert saved["metadata"]["initial_grounding_audit"]["passed"] is False
+    assert saved["metadata"]["grounding_audit"]["passed"] is True
+    assert saved["citation_verification"]["grounded_ratio"] == 1.0
+
+
+def test_cli_no_verify_skips_semantic_verifier(
+    tmp_traces_dir: Path,
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(cli_agent, "load_config", lambda: Config(traces_dir=str(tmp_traces_dir)))
+
+    with httpx.Client(transport=make_wikipedia_transport()) as wiki_c:
+        def fake_registry(cfg: Config) -> ToolRegistry:
+            reg = ToolRegistry()
+            reg.register(WikipediaTool(client=wiki_c))
+            return reg
+
+        fake_llm = FakeLLMProvider(
+            json_responses=[
+                {
+                    "action": "call_tool",
+                    "reasoning": "Look up Basel III on Wikipedia.",
+                    "tool_name": "wikipedia",
+                    "tool_args": {"query": "Basel III", "max_results": 1},
+                },
+                {"action": "synthesize", "reasoning": "Done."},
+            ],
+            text_responses=[
+                "## Answer\nBasel III sets capital adequacy rules [1].\n\n"
+                "## Analysis & Caveats\nOffline test synthesis.\n\n"
+                "## Sources\n- [1] Basel III — https://en.wikipedia.org/wiki/Basel_III"
+            ],
+        )
+
+        monkeypatch.setattr(cli_agent, "build_default_registry", fake_registry)
+        monkeypatch.setattr(cli_agent, "create_llm_provider", lambda cfg: fake_llm)
+
+        rc = cli_agent.main(["What is Basel III?", "--no-verify", "--traces-dir", str(tmp_traces_dir)])
+        stdout = capsys.readouterr().out
+        assert rc == 0
+        assert "## Answer" in stdout
+        assert "Audit:" not in stdout
+
+    store = TraceStore(tmp_traces_dir)
+    traces = store.list_traces()
+    assert len(traces) == 1
+    saved = store.get_trace(traces[0]["run_id"])
+    assert saved is not None
+    assert "grounding_audit" not in saved["metadata"]

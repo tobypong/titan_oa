@@ -29,6 +29,7 @@ from research_agent.security import (
 from research_agent.tools.registry import ToolRegistry
 from research_agent.tools.reliability import ReliableToolExecutor
 from research_agent.tracing import TraceStore
+from research_agent.verifier import GroundingVerifier
 
 _CITATION_GROUP_RE = re.compile(r"\[(\d{1,2}(?:\s*,\s*\d{1,2})*)\](?!\()")
 _URL_RE = re.compile(r"https?://[^\s<>\"']+")
@@ -804,6 +805,8 @@ class ResearchAgent:
         mode: str | None = None,
         max_steps: int | None = None,
         confidence_threshold: float | None = None,
+        verify_grounding: bool = False,
+        auto_revise: bool = True,
     ) -> AgentResponse:
         """Execute a research query in 'multi-step' or 'single-pass' mode."""
         clean_query = (query or "").strip()
@@ -1109,6 +1112,78 @@ class ResearchAgent:
                 used_evidence_ids = []
                 filtered_out_evidence_ids = list(pruned_pre_synthesis_ids)
 
+        grounding_audit_dict: dict[str, Any] | None = None
+        initial_grounding_audit_dict: dict[str, Any] | None = None
+        grounding_revised = False
+        grounding_audit_error: str | None = None
+
+        if verify_grounding:
+            try:
+                verifier = GroundingVerifier(self.llm_provider)
+                audit = verifier.verify(
+                    clean_query,
+                    final_answer,
+                    final_evidence,
+                    out_of_scope=out_of_scope,
+                )
+                grounding_audit_dict = audit.to_dict()
+                if not audit.passed and auto_revise and not out_of_scope and final_evidence:
+                    initial_grounding_audit_dict = audit.to_dict()
+                    revised_raw = _normalize_sources_markdown(
+                        verifier.revise_unsupported(
+                            clean_query,
+                            final_answer,
+                            final_evidence,
+                            audit,
+                        )
+                    )
+                    if revised_raw and revised_raw != final_answer:
+                        grounding_revised = True
+                        prev_final_evidence = final_evidence
+                        prev_used_ids = list(used_evidence_ids)
+                        rev_raw_verif = verify_citations(
+                            revised_raw,
+                            prev_final_evidence,
+                            out_of_scope=False,
+                        )
+                        (
+                            final_answer,
+                            revised_evidence,
+                            verification,
+                            rev_used_ids,
+                            _rev_filtered_ids,
+                        ) = _compact_relevant_sources(
+                            revised_raw,
+                            prev_final_evidence,
+                            rev_raw_verif,
+                            out_of_scope=False,
+                        )
+                        final_evidence = revised_evidence
+                        if rev_used_ids and prev_used_ids:
+                            prev_to_orig = {
+                                str(item.id): orig_id
+                                for item, orig_id in zip(prev_final_evidence, prev_used_ids)
+                            }
+                            used_evidence_ids = [
+                                prev_to_orig[rid] for rid in rev_used_ids if rid in prev_to_orig
+                            ]
+                            used_orig_set = set(used_evidence_ids)
+                            filtered_out_evidence_ids = [
+                                item.id
+                                for item in state.evidence_store
+                                if item.id not in used_orig_set
+                            ]
+                            verification.uncited_evidence_ids = filtered_out_evidence_ids
+                        post_audit = verifier.verify(
+                            clean_query,
+                            final_answer,
+                            final_evidence,
+                            out_of_scope=False,
+                        )
+                        grounding_audit_dict = post_audit.to_dict()
+            except LLMError as exc:
+                grounding_audit_error = sanitize_secrets(str(exc), self._config_secrets())
+
         total_latency_ms = round((time.perf_counter() - run_start) * 1000.0, 2)
 
         fallbacks_used = [
@@ -1122,6 +1197,33 @@ class ResearchAgent:
             if st.tool_result is not None
         )
 
+        metadata: dict[str, Any] = {
+            "out_of_scope": out_of_scope,
+            "retrieved_evidence_count": len(state.evidence_store),
+            "evidence_count": len(final_evidence),
+            "pre_synthesis_selected_ids": pre_synthesis_selected_ids,
+            "pruned_pre_synthesis_ids": pruned_pre_synthesis_ids,
+            "used_evidence_ids": used_evidence_ids,
+            "filtered_out_evidence_ids": filtered_out_evidence_ids,
+            "final_confidence": final_confidence,
+            "confidence_threshold": effective_threshold,
+            "confidence_gate_triggers": confidence_gate_triggers,
+            "total_input_tokens": total_input_tokens,
+            "total_output_tokens": total_output_tokens,
+            "models_used": models_used,
+            "fallbacks_used": fallbacks_used,
+            "retries_total": retries_total,
+            "security_warnings": state.security_warnings,
+            "blocked_by_security_guard": blocked_by_security_guard,
+        }
+        if grounding_audit_dict is not None:
+            metadata["grounding_audit"] = grounding_audit_dict
+            metadata["grounding_revised"] = grounding_revised
+        if initial_grounding_audit_dict is not None:
+            metadata["initial_grounding_audit"] = initial_grounding_audit_dict
+        if grounding_audit_error is not None:
+            metadata["grounding_audit_error"] = grounding_audit_error
+
         trace = RunTrace(
             run_id=run_id,
             query=clean_query,
@@ -1134,25 +1236,7 @@ class ResearchAgent:
             final_answer=final_answer,
             citation_verification=verification,
             status=status,
-            metadata={
-                "out_of_scope": out_of_scope,
-                "retrieved_evidence_count": len(state.evidence_store),
-                "evidence_count": len(final_evidence),
-                "pre_synthesis_selected_ids": pre_synthesis_selected_ids,
-                "pruned_pre_synthesis_ids": pruned_pre_synthesis_ids,
-                "used_evidence_ids": used_evidence_ids,
-                "filtered_out_evidence_ids": filtered_out_evidence_ids,
-                "final_confidence": final_confidence,
-                "confidence_threshold": effective_threshold,
-                "confidence_gate_triggers": confidence_gate_triggers,
-                "total_input_tokens": total_input_tokens,
-                "total_output_tokens": total_output_tokens,
-                "models_used": models_used,
-                "fallbacks_used": fallbacks_used,
-                "retries_total": retries_total,
-                "security_warnings": state.security_warnings,
-                "blocked_by_security_guard": blocked_by_security_guard,
-            },
+            metadata=metadata,
         )
         if self.trace_store is not None:
             self.trace_store.save_trace(trace)
